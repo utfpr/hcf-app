@@ -8,6 +8,15 @@ import type { SyncStatus } from '@/features/sync/types'
 import { useQuery } from '@/hooks/query/useQuery'
 import { contemTermo } from '@/libraries/text/normalizar'
 
+/**
+ * Hook de listagem contínua ("scroll infinito") das expedições para a `ExpeditionListScreen`.
+ *
+ * Como funciona na prática:
+ * - Lê a lista de expedições e a fila de pendências salvas no armazenamento offline (`useOffline`).
+ * - Aplica ordenação (mais recentes primeiro), filtro por status e busca textual em memória.
+ * - Controla quantos itens ficam visíveis na `FlatList` usando um corte crescente de `LIMITE` em `LIMITE`.
+ */
+
 /** Quantidade de expedições exibidas a cada "página" do scroll infinito */
 const LIMITE = 10
 
@@ -15,6 +24,7 @@ const LIMITE = 10
 export interface FiltroExpedicoes {
   // Trecho do nome ou da cidade
   busca?: string
+  /** Status desejado da expedição (ou `null` para não filtrar por status). */
   status?: ExpeditionStatus | null
 }
 
@@ -32,20 +42,26 @@ export interface FiltroExpedicoes {
  */
 export function useExpeditionsInfinite(filtro: FiltroExpedicoes = {}) {
   const { store, baixar } = useOffline()
+  // Quantidade atual de cards revelados na tela; cresce em múltiplos de LIMITE
   const [visiveis, setVisiveis] = useState(LIMITE)
   const { busca = '', status = null } = filtro
 
+  // Carrega em paralelo o cache de expedições e as alterações locais pendentes de sincronização
   const fetcher = useCallback(async () => {
     const [cache, pendencias] = await Promise.all([store.lerExpedicoes(), store.pendencias()])
     return {
+      // Ordena por ID decrescente para exibir as expedições mais novas no topo
       itens: [...cache.itens].sort((a, b) => b.id - a.id),
       pendencias,
     }
   }, [store])
 
+  // Chave inclui `store.usuarioId` para isolar a consulta por usuário logado
   const query = useQuery(fetcher, ['expeditions-infinite', store.usuarioId])
 
+  // Data atual no formato da API para calcular o status de cada expedição
   const today = toApiDate(new Date())
+  // Filtra a lista completa em memória sempre que os dados, a busca ou o status mudam
   const todas = useMemo(() => (query.data?.itens ?? []).filter(item => {
     if (status && getStatus(item, today) !== status) return false
     if (busca.trim() && !contemTermo(item.descricao, busca) && !contemTermo(item.cidade_nome, busca)) return false
@@ -57,6 +73,7 @@ export function useExpeditionsInfinite(filtro: FiltroExpedicoes = {}) {
     setVisiveis(LIMITE)
   }, [busca, status])
 
+  // Recorta apenas a fatia visível no momento para evitar renderizar todos os cards de uma vez
   const itens = useMemo(() => todas.slice(0, visiveis), [todas, visiveis])
   const hasMore = visiveis < todas.length
 
@@ -86,6 +103,7 @@ export function useExpeditionsInfinite(filtro: FiltroExpedicoes = {}) {
     total: todas.length,
     error: query.error,
     loading: query.loading,
+    // Como a paginação ocorre localmente em memória, não há carregamento assíncrono extra no rodapé
     loadingMore: false,
     hasMore,
     loadMore,

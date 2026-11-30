@@ -44,17 +44,38 @@ import { LocalColetaInput } from './LocalColetaInput'
 import { OpcoesChips } from './OpcoesChips'
 import { styles } from './styles'
 
+/**
+ * Tela principal de registro de campo de uma expedição (modos Coleta e Diário).
+ *
+ * Como funciona na prática:
+ * 1. Recebe `expedicaoId` e `mode` (`'collection'` ou `'diary'`) da navegação.
+ * 2. Carrega dados auxiliares da expedição (locais de coleta e registros existentes para sugerir
+ *    o próximo número de coleta) além da localização GPS atual (`useLocalizacao`) e mídia (`useMultimidia`).
+ * 3. Mantém um rascunho automático no armazenamento local (`useRascunho`) por expedição e modo,
+ *    restaurando campos e anexos se o usuário sair sem salvar.
+ * 4. Ao salvar (`handleSave`), enfileira o evento e os anexos no armazenamento offline via
+ *    `useRegistrarEvento`, descarta o rascunho e retorna para a tela anterior.
+ */
+
+/** Propriedades recebidas pelo componente `<Formulario>`. */
 export interface FormularioProps {
+  /** ID da expedição ativa à qual a coleta ou diário pertence. */
   expedicaoId?: number
+  /** Modo de operação do formulário: `'collection'` (ficha completa) ou `'diary'` (texto livre). */
   mode: EvidenceMode
 }
 
+/** Textos que variam entre o modo Coleta e o modo Diário. */
 interface ModeConfig {
+  /** Título exibido no cabeçalho da tela. */
   title: string
+  /** Placeholder do campo de observações/descrição. */
   descriptionPlaceholder: string
+  /** Rótulo do botão principal de salvamento no rodapé. */
   saveLabel: string
 }
 
+/** Mapeamento de textos da interface para cada `EvidenceMode`. */
 const MODE_CONFIG: Record<EvidenceMode, ModeConfig> = {
   collection: {
     title: 'Registro de Coleta',
@@ -112,10 +133,15 @@ export function Formulario({ expedicaoId, mode }: FormularioProps) {
 
   // null = número automático (o próximo da expedição); texto = o que o usuário digitou
   const [numeroDigitado, setNumeroDigitado] = useState<string | null>(null)
+  // Família taxonômica selecionada ou digitada no campo de autocomplete
   const [family, setFamily] = useState('')
+  // Valores de todos os campos estruturados da ficha de coleta
   const [ficha, setFicha] = useState<FichaValues>(EMPTY_FICHA)
+  // Campos complementares de observação das seções com chips de múltipla escolha
   const [observacoesMultiplas, setObservacoesMultiplas] = useState<ObservacoesMultiplas>({})
+  // Campo final de observações (coleta) ou descrição principal (diário)
   const [notes, setNotes] = useState('')
+  // Mensagem de erro exibida no rodapé caso o salvamento local falhe
   const [saveError, setSaveError] = useState<string | null>(null)
 
   // Estes hooks completam os dados da evidência. No diário, não é preciso
@@ -123,12 +149,16 @@ export function Formulario({ expedicaoId, mode }: FormularioProps) {
   const localizacao = useLocalizacao()
   const registros = useRegistrosExpedicao(isCollection ? expedicaoId : undefined)
   const expedicao = useExpedition(isCollection ? expedicaoId : undefined)
+  // Extrai e memoriza os locais cadastrados nas rotas da expedição para o campo de local
   const locaisColeta = useMemo(() => locaisColetaDaExpedicao(expedicao.data?.rotas), [expedicao.data])
+  // Se todas as rotas forem da mesma cidade, sugere-a automaticamente ao digitar local livre
   const cidadeUnica = useMemo(() => cidadeUnicaDaExpedicao(expedicao.data?.rotas), [expedicao.data])
   const multimidia = useMultimidia()
   const { pendentes, setPendentes } = multimidia
 
+  // Hook responsável por gravar o evento e os anexos na fila offline de sincronização
   const { trigger: registrar, loading: isSaving } = useRegistrarEvento(expedicaoId)
+  // Bloqueia o salvamento se não houver expedição, se já estiver salvando ou gravando/processando mídia
   const saveDisabled = !expedicaoId || isSaving || multimidia.busy
 
   // A contagem é por expedição: 1 na primeira coleta, 2 na seguinte.
@@ -141,6 +171,7 @@ export function Formulario({ expedicaoId, mode }: FormularioProps) {
   const numero = collectionIdentifier.trim()
   const juntaComExistente = isCollection && !!registros.data && existeColetaComNumero(registros.data, numero)
 
+  // Chave única do rascunho por modo e expedição (ex.: "coleta-12" ou "diario-12")
   const rascunho = useRascunho<Rascunho>(expedicaoId ? `${isCollection ? 'coleta' : 'diario'}-${expedicaoId}` : null)
 
   // Voltar com algo não salvo pergunta antes: os anexos ficam no rascunho, mas só
@@ -155,7 +186,9 @@ export function Formulario({ expedicaoId, mode }: FormularioProps) {
     midias: pendentes,
   })
   const { sair } = useConfirmarSaida({ pendente: naoSalvo, anexos: pendentes.length })
+  // Controla a exibição do banner de rascunho recuperado
   const [recuperado, setRecuperado] = useState(false)
+  // Garante que a restauração inicial aconteça apenas uma vez após o rascunho ser carregado
   const restaurou = useRef(false)
 
   // Abriu com um rascunho salvo: devolve o formulário como estava. A ref evita
@@ -169,9 +202,11 @@ export function Formulario({ expedicaoId, mode }: FormularioProps) {
     setAgora(new Date(salvo.iniciado_em))
     setNumeroDigitado(salvo.numero || null)
     setFamily(salvo.familia)
+    // Mescla com `EMPTY_FICHA` para garantir compatibilidade se novos campos forem adicionados
     setFicha({ ...EMPTY_FICHA, ...salvo.ficha })
     setObservacoesMultiplas(salvo.observacoes_multiplas ?? {})
     setNotes(salvo.observacoes)
+    // Vídeos restaurados passam novamente pela validação de duração antes de serem enviados
     setPendentes(salvo.midias.map(item => item.tipo === 'video'
       ? { ...item, validandoDuracao: true }
       : item))
@@ -271,6 +306,7 @@ export function Formulario({ expedicaoId, mode }: FormularioProps) {
         titulo: isCollection ? 'Coleta salva' : 'Diário salvo',
         mensagem: 'Salvo no aparelho. Será enviado no próximo "Sincronizar".',
       })
+      // `sair(...)` libera o bloqueio de navegação (confirmação de saída) antes de voltar
       sair(() => navigation.goBack())
     } catch (error) {
       setSaveError(getUserFacingHttpError(error, 'Erro ao salvar o registro no aparelho.'))
@@ -282,6 +318,7 @@ export function Formulario({ expedicaoId, mode }: FormularioProps) {
       <View style={styles.container}>
         <StatusBar barStyle="light-content" backgroundColor={colors.background} />
 
+        {/* Cabeçalho fixo com botão voltar e título do modo atual */}
         <View style={styles.header}>
           <TouchableOpacity hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} onPress={() => navigation.goBack()}>
             <ArrowLeft color={colors.textPrimary} size={22} />
@@ -290,8 +327,10 @@ export function Formulario({ expedicaoId, mode }: FormularioProps) {
           <View style={{ width: 22 }} />
         </View>
 
+        {/* Aviso persistente quando o dispositivo está sem conexão */}
         <OfflineBanner />
 
+        {/* Linha com status do GPS e data/hora capturada na abertura do formulário */}
         <View style={styles.metaRow}>
           <LocalizacaoChip localizacao={localizacao} />
           <View style={styles.metaChip}>
@@ -300,11 +339,13 @@ export function Formulario({ expedicaoId, mode }: FormularioProps) {
           </View>
         </View>
 
+        {/* Banner exibido apenas quando um rascunho anterior foi restaurado */}
         {recuperado ? <RascunhoBanner onDescartar={handleDescartarRascunho} /> : null}
 
         <ScrollView contentContainerStyle={[styles.content, styles.cards]} keyboardShouldPersistTaps="handled">
           {isCollection ? (
             <>
+              {/* Seção 1 (Coleta): numeração do exemplar, família e campos de identificação */}
               <CardFicha titulo="Identificação">
                 <Text style={styles.labelFirst}>Nº da coleta</Text>
                 <TextInput
@@ -313,6 +354,7 @@ export function Formulario({ expedicaoId, mode }: FormularioProps) {
                   onChangeText={value => setNumeroDigitado(value.replace(/\D/g, ''))}
                   keyboardType="number-pad"
                 />
+                {/* Alerta quando o número digitado já existe na expedição e será mesclado */}
                 {juntaComExistente ? (
                   <Text style={styles.fieldHint}>
                     Já existe a coleta Nº {numero} nesta expedição: este registro e as evidências serão juntados a ela.
@@ -325,12 +367,14 @@ export function Formulario({ expedicaoId, mode }: FormularioProps) {
                 {CAMPOS_IDENTIFICACAO.map(campo => renderCampoTexto(campo))}
               </CardFicha>
 
+              {/* Seção 2 (Coleta): local da coleta com autocomplete da expedição e campos complementares */}
               <CardFicha titulo="Local">
                 <Text style={styles.labelFirst}>Local da coleta</Text>
                 <LocalColetaInput ficha={ficha} locais={locaisColeta} onChange={setFicha} cidadeUnica={cidadeUnica} />
                 {CAMPOS_LOCAL.map(campo => renderCampoTexto(campo))}
               </CardFicha>
 
+              {/* Seções dinâmicas da ficha botânica: chips de escolha + campos de texto + observação extra */}
               {SECOES_COLETA.map(secao => {
                 const campoOpcoes = secao.opcoes
                 const rotuloObservacao = campoOpcoes ? ROTULO_OBSERVACAO_MULTIPLA[campoOpcoes] : undefined
@@ -366,6 +410,7 @@ export function Formulario({ expedicaoId, mode }: FormularioProps) {
             </>
           ) : null}
 
+          {/* Campo livre compartilhado pelos dois modos (Observações na Coleta / Descrição no Diário) */}
           <CardFicha titulo={isCollection ? 'Observações' : 'Descrição'}>
             <TextInput
               style={[styles.textArea, !isCollection && styles.diaryTextArea]}
@@ -378,9 +423,11 @@ export function Formulario({ expedicaoId, mode }: FormularioProps) {
             />
           </CardFicha>
 
+          {/* Card de revisão das mídias anexadas (fica oculto quando não há anexos) */}
           <CardMidiasAssociadas multimidia={multimidia} disabled={isSaving} />
         </ScrollView>
 
+        {/* Rodapé fixo com atalhos de captura (foto/vídeo/áudio), erro e botão Salvar */}
         <RodapeAcoes
           multimidia={multimidia}
           saveLabel={config.saveLabel}

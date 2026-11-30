@@ -4,10 +4,22 @@ import type { Pendencias } from '@/features/offline/types'
 
 import { SyncService } from './SyncService'
 
+/**
+ * Testes unitários da etapa de envio (`SyncService.enviar`) e da regra de retenção
+ * de registros pais em `SyncService.limparEnviados`.
+ *
+ * Como o ambiente é simulado:
+ * - `criarStore()` mantém uma cópia em memória de `Pendencias` e expõe `snapshot()` para inspecionar o estado final.
+ * - `criarHttpClient()` simula `post` e `postForm` para criação de eventos, lembretes e upload de mídias.
+ * - `erroHttp()` fabrica um `AxiosError` real com status e mensagem da API para testar recusas parciais (ex.: 403).
+ */
+
+// Fixtures reutilizadas nos cenários de coleta e mídia
 const arquivo = { uri: 'file:///foto.jpg', name: 'foto.jpg', type: 'image/jpeg' }
 const payloadEvento = { tipo: 'COLETA' as const, data_captura: '2026-11-03T12:00:00.000Z' }
 const payloadMidia = { arquivo, nome: 'foto.jpg', data_captura: '2026-11-03T12:00:00.000Z' }
 
+// Monta uma fila padrão contendo uma coleta e uma foto vinculada a ela pelo `local_id`
 function pendenciasComColeta(parcial: Partial<Pendencias> = {}): Pendencias {
   return {
     proximo_seq: 3,
@@ -37,12 +49,14 @@ function clonar(pendencias: Pendencias): Pendencias {
   return JSON.parse(JSON.stringify(pendencias))
 }
 
+// Cria um AxiosError com payload no mesmo formato devolvido pelo backend do projeto
 function erroHttp(status: number, message: string) {
   const config = { headers: {} } as InternalAxiosRequestConfig
   const response = { status, data: { error: { code: status, message } }, config, headers: {}, statusText: '' } as AxiosResponse
   return new AxiosError('Request failed', AxiosError.ERR_BAD_REQUEST, config, null, response)
 }
 
+// Fábrica rápida de eventos de diário para testes com múltiplos itens
 const evento = (localId: string, expedicaoId: number, seq: number) => ({
   local_id: localId,
   seq,
@@ -52,6 +66,7 @@ const evento = (localId: string, expedicaoId: number, seq: number) => ({
   payload: { tipo: 'DIARIO' as const, data_captura: '2026-11-09T10:00:00.000Z' },
 })
 
+// Simula o OfflineStore em memória, aplicando transformações em `atual` e guardando histórico de chamadas
 function criarStore(inicial: Pendencias) {
   let atual = clonar(inicial)
   return {
@@ -67,6 +82,7 @@ function criarStore(inicial: Pendencias) {
   }
 }
 
+// Mock padrão do HttpClient respondendo criação de evento da expedição 4 e upload de evidência
 function criarHttpClient() {
   return {
     get: jest.fn(),
@@ -82,6 +98,7 @@ function criarHttpClient() {
   }
 }
 
+// Cenários de envio (ordem pai → filho, silêncio na gravação, vínculo de mídias e tratamento de erro 403)
 describe('SyncService.enviar', () => {
   it('envia 5 eventos sem avisar as telas a cada gravação', async () => {
     const store = criarStore(pendenciasComColeta({
@@ -190,6 +207,7 @@ describe('SyncService.enviar', () => {
   })
 })
 
+// Garante que registros pais enviados não sejam removidos antes de suas mídias pendentes subirem
 describe('SyncService.limparEnviados', () => {
   it('mantém o evento sent enquanto a mídia dele ainda não subiu', async () => {
     const store = criarStore(pendenciasComColeta({

@@ -25,15 +25,34 @@ import { ReautenticarModal } from './ReautenticarModal'
 import { executarSincronizacao, type FiltroSincronizacao } from './sincronizacao'
 import type { MetaOffline, Pendencias } from './types'
 
+/**
+ * Contexto global da camada offline-first do aplicativo.
+ *
+ * Como funciona na prática:
+ * 1. Instancia a `OfflineStore` do usuário logado e o `SyncService`, mantendo em memória
+ *    o estado reativo das `pendencias`, da contagem `pendentes` e dos horários em `meta`.
+ * 2. Sempre que a store local muda, revalida as queries do SWR para que todas as telas
+ *    releiam os arquivos JSON atualizados sem depender de chamadas diretas à rede.
+ * 3. Expõe `baixar` (API → aparelho, automático no Wi-Fi ao abrir/retornar ao app) e
+ *    `sincronizar` (aparelho → API + baixa, somente no Wi-Fi), abrindo o `ReautenticarModal`
+ *    se a sessão expirar e retomando o envio automaticamente após o usuário digitar a senha.
+ */
+
+/** Dados e ações disponibilizados pelo `OfflineContext` às telas e hooks do app. */
 export interface OfflineContextValue {
+  /** Instância da `OfflineStore` isolada para o usuário autenticado atual. */
   store: OfflineStore
+  /** Conteúdo atual do `pendencias.json`, ou `null` enquanto ainda carrega do disco. */
   pendencias: Pendencias | null
-  // Itens que ainda não subiram (pendentes + com erro); bloqueia o logout
+  /** Quantidade de itens que ainda não subiram (`pending` + `error`); bloqueia o logout para evitar perda de dados. */
   pendentes: number
+  /** Timestamps da última baixa e da última sincronização completa. */
   meta: MetaOffline | null
+  /** Indica se há um envio/sincronização em andamento no momento. */
   sincronizando: boolean
-  // Durante o envio: quantos itens já foram de quantos (null fora da sincronização)
+  /** Durante o envio: quantos itens já foram processados de quantos (`null` fora da sincronização). */
   progresso: ProgressoEnvio | null
+  /** Indica se há uma baixa de dados da API em andamento. */
   baixando: boolean
   /**
    * App → API e depois API → app. Só no Wi-Fi. Com `semBaixar`, só envia
@@ -49,6 +68,7 @@ export interface OfflineContextValue {
 
 export type { FiltroSincronizacao }
 
+// Contexto interno acessado pelos hooks `useOffline` e `useOfflineOpcional`
 const OfflineContext = createContext<OfflineContextValue | undefined>(undefined)
 
 // Abrir/voltar ao app várias vezes seguidas não baixa tudo de novo a cada vez
@@ -60,15 +80,21 @@ function revalidarTelas() {
   mutate(() => true, undefined, { revalidate: true })
 }
 
+/**
+ * Provedor que inicializa o armazenamento offline do usuário logado, coordena
+ * downloads automáticos, sincronizações manuais e o modal de reautenticação.
+ */
 export function OfflineProvider({ children }: { children: ReactNode }) {
   const { httpClient } = useContainer()
   const { user, sessaoExpirada } = useAuth()
   const { toast } = useFeedback()
   const usuarioId = user?.id as number
 
+  // Recria a store e o serviço de sync apenas se o usuário logado ou o `httpClient` mudar
   const store = useMemo(() => new OfflineStore(usuarioId), [usuarioId])
   const sync = useMemo(() => new SyncService(httpClient, store), [httpClient, store])
 
+  // Estados observados pelas telas (contadores de pendências, spinners e barra de progresso)
   const [pendencias, setPendencias] = useState<Pendencias | null>(null)
   const [meta, setMeta] = useState<MetaOffline | null>(null)
   const [sincronizando, setSincronizando] = useState(false)
@@ -81,6 +107,7 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
   const [retomar, setRetomar] = useState(false)
   const filtroPendente = useRef<FiltroSincronizacao>({})
 
+  // Carrega pendências/meta iniciais e inscreve um ouvinte para atualizar a UI a cada mudança na store
   useEffect(() => {
     let ativo = true
     const recarregar = () => {
@@ -116,6 +143,7 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
     }
   }, [sync, store])
 
+  // Baixa atualizações da API (e opcionalmente famílias taxonômicas) sem enviar pendências
   const baixar = useCallback(async (opcoes: { taxonomia?: boolean } = {}): Promise<SyncResult> => {
     if (ocupado.current) return { success: false, message: 'Já existe uma sincronização em andamento.' }
     if (!(await temInternet())) {
@@ -136,11 +164,13 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
     }
   }, [baixarCache, importarTaxonomia])
 
+  // Executa o fluxo completo de envio (aparelho → API) exigindo Wi-Fi e sessão válida
   const sincronizar = useCallback(async (filtro: FiltroSincronizacao = {}): Promise<SyncResult> => {
     if (ocupado.current) return { success: false, message: 'Já existe uma sincronização em andamento.' }
     if (!(await estaNoWifi())) {
       return { success: false, message: 'Conecte-se a uma rede Wi-Fi para sincronizar.' }
     }
+    // Se a sessão já está expirada antes de iniciar, guarda o filtro e pede apenas a senha
     if (sessaoExpirada) {
       filtroPendente.current = filtro
       setPedindoSenha(true)
@@ -161,6 +191,7 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
       }
       return { success: true, syncedAt: agora, itemsProcessed: envio.enviados }
     } catch (error) {
+      // Se o token venceu durante o envio em lote, interrompe e solicita reautenticação para continuar depois
       if (error instanceof EnvioInterrompidoError) {
         if (error.sessaoExpirada) {
           filtroPendente.current = filtro
@@ -213,6 +244,7 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
     return () => subscription.remove()
   }, [store, baixar])
 
+  // Memoriza o objeto entregue no Provider para evitar re-renderizações desnecessárias dos consumidores
   const value = useMemo<OfflineContextValue>(() => ({
     store,
     pendencias,
@@ -228,6 +260,7 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
   return (
     <OfflineContext.Provider value={value}>
       {children}
+      {/* Modal global exibido quando a sessão vence antes ou no meio de uma sincronização */}
       <ReautenticarModal
         visible={pedindoSenha}
         onSucesso={() => {
@@ -245,6 +278,7 @@ export function useOfflineOpcional(): OfflineContextValue | undefined {
   return useContext(OfflineContext)
 }
 
+/** Hook padrão para acessar a store offline, contadores e ações de sincronização dentro de `<OfflineProvider>`. */
 export function useOffline(): OfflineContextValue {
   const context = useContext(OfflineContext)
   if (!context) throw new Error('useOffline precisa estar dentro de <OfflineProvider>')

@@ -23,8 +23,21 @@ import { CollapsibleExpeditionSection } from './components/CollapsibleExpedition
 import { useHomeExpeditions } from './hooks/useHomeExpeditions';
 import { Expedition } from './types';
 
+/**
+ * Tela principal de entrada do pesquisador após a autenticação (`HomeScreen`).
+ *
+ * Como funciona na prática:
+ * 1. Obtém as expedições do usuário logado via `useHomeExpeditions`, já separadas em ativas,
+ *    futuras e histórico, com suporte a funcionamento offline e pull-to-refresh.
+ * 2. Exibe cabeçalho com acesso ao `NavigationMenu`, banner de status offline (`OfflineBanner`)
+ *    e atalho para a listagem completa (`ExpeditionList`).
+ * 3. Ao tocar em qualquer `ExpeditionCard`, navega para `ExpeditionDetail` passando `expeditionId`.
+ */
+
+/** Tipagem da navegação específica desta tela dentro da pilha principal (`RootStackParamList`). */
 type HomeScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'Home'>;
 
+/** Traduz o erro técnico de carregamento para uma mensagem amigável ao pesquisador. */
 function getLoadErrorMessage(error: unknown): string {
   if (isNetworkError(error)) {
     return 'Sem conexão com o servidor. Verifique sua internet.';
@@ -32,11 +45,22 @@ function getLoadErrorMessage(error: unknown): string {
   return getHttpErrorMessage(error) ?? 'Não foi possível carregar as expedições.';
 }
 
+/**
+ * Tela inicial ("Home") exibida logo após o login.
+ *
+ * Mostra o cabeçalho com menu lateral e nome do usuário, banner de status offline,
+ * a grade de expedições ativas no momento e duas seções expansíveis para expedições
+ * futuras e histórico.
+ */
 export function HomeScreen() {
   const navigation = useNavigation<HomeScreenNavigationProp>();
+  // Respeita as áreas seguras do aparelho (barra de status no topo e barra de gestos embaixo)
   const insets = useSafeAreaInsets();
+  // Controla a abertura/fechamento do menu lateral de navegação
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  // Recupera os dados do usuário autenticado para exibir seu nome no cabeçalho
   const { user } = useAuth();
+  // Busca expedições locais agrupadas e controles de carregamento/atualização
   const {
     active,
     future,
@@ -47,6 +71,7 @@ export function HomeScreen() {
     refresh,
   } = useHomeExpeditions();
 
+  /** Abre a tela de detalhes da expedição tocada pelo usuário. */
   function handleExpeditionPress(expedition: Expedition) {
     navigation.navigate('ExpeditionDetail', { expeditionId: expedition.id });
   }
@@ -60,6 +85,7 @@ export function HomeScreen() {
 
       <View style={styles.header}>
         <View style={styles.headerLeft}>
+          {/* Botão "hambúrguer" desenhado com 3 barras horizontais para abrir o NavigationMenu */}
           <Pressable
             style={styles.menuButton}
             onPress={() => setIsMenuOpen(true)}
@@ -72,12 +98,14 @@ export function HomeScreen() {
             <View style={styles.menuLine} />
           </Pressable>
 
+          {/* `numberOfLines={1}` evita que nomes longos quebrem o layout do cabeçalho */}
           <Text style={styles.userName} numberOfLines={1}>
             {user?.nome}
           </Text>
         </View>
       </View>
 
+      {/* Faixa de aviso exibida automaticamente quando o app está offline ou com pendências */}
       <OfflineBanner />
 
       {/* =========================
@@ -88,6 +116,7 @@ export function HomeScreen() {
         style={styles.content}
         contentContainerStyle={[styles.scrollContent, { paddingBottom: 96 + insets.bottom }]}
         showsVerticalScrollIndicator={false}
+        // Permite puxar a tela para baixo para baixar atualizações da API
         refreshControl={(
           <RefreshControl
             refreshing={refreshing}
@@ -97,6 +126,7 @@ export function HomeScreen() {
           />
         )}
       >
+        {/* Caixa de erro com botão de retry exibida quando não foi possível carregar dados */}
         {error ? (
           <View style={styles.errorBox}>
             <Text style={styles.errorText}>{getLoadErrorMessage(error)}</Text>
@@ -111,6 +141,7 @@ export function HomeScreen() {
             Expedições Ativas
           </Text>
 
+          {/* Atalho para a tela completa com busca e filtros de todas as expedições */}
           <Pressable onPress={() => navigation.navigate('ExpeditionList')} hitSlop={8}>
             <Text style={styles.seeAllText}>Ver todas</Text>
           </Pressable>
@@ -122,7 +153,7 @@ export function HomeScreen() {
           onPressExpedition={handleExpeditionPress}
         />
 
-        {/* Expedições futuras e histórico */}
+        {/* Expedições futuras e histórico (começam recolhidas para manter a Home limpa) */}
 
         <View style={styles.collapsibleSections}>
           <CollapsibleExpeditionSection
@@ -143,6 +174,7 @@ export function HomeScreen() {
         </View>
       </ScrollView>
 
+      {/* Menu lateral sobreposto; recebe `headerHeight` para alinhar seu topo abaixo do cabeçalho */}
       <NavigationMenu
         visible={isMenuOpen}
         onClose={() => setIsMenuOpen(false)}
@@ -153,6 +185,7 @@ export function HomeScreen() {
   );
 }
 
+/** Estilos da tela inicial, organizados por bloco visual (cabeçalho, conteúdo, seções e botão). */
 const styles = StyleSheet.create({
   container: {
     flex: 1,

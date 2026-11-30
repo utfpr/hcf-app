@@ -1,7 +1,21 @@
 import { StyleSheet } from 'react-native';
 import { colors } from '../../theme/colors';
 
+/**
+ * Folha de estilos compartilhada pelos formulários de campo (`evidenceForm` e `reminderForm`).
+ *
+ * Organiza a estrutura visual em blocos:
+ * - Estrutura da tela e cabeçalho (`container`, `header`, `headerTitle`).
+ * - Barra de metadados no topo (`metaRow`, `metaChip`, `metaText`).
+ * - Área rolável e cards de seção (`content`, `cards`, `formCard`, `cardHeader`, `cardTitulo`, `cardDica`).
+ * - Chips de seleção múltipla/única (`chips`, `chip`, `chipSelecionado`, `chipTexto`, `chipTextoSelecionado`).
+ * - Rótulos, inputs, seletores, listas suspensas e áreas de texto (`label`, `input`, `selectInput`, `optionsList`, `textArea`).
+ * - Dicas contextuais e mensagens de erro (`localOptionCidade`, `fieldHint`, `mediaError`).
+ */
+
+/** Estilos visuais padronizados para cards, campos, chips e listas dos formulários de evidência e lembrete. */
 export const styles = StyleSheet.create({
+  // --- Estrutura geral e cabeçalho da tela ---
   container: {
     flex: 1,
     backgroundColor: colors.background,
@@ -21,6 +35,8 @@ export const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '600',
   },
+
+  // --- Linha de chips informativos (GPS e data/hora ou contexto do lembrete) ---
   metaRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -42,6 +58,8 @@ export const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontSize: 12,
   },
+
+  // --- Área rolável e cards de seções (`CardFicha`) ---
   content: {
     paddingHorizontal: 16,
     paddingTop: 8,
@@ -75,6 +93,8 @@ export const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontSize: 12,
   },
+
+  // --- Chips de escolha única ou múltipla (`OpcoesChips`) ---
   chips: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -105,12 +125,15 @@ export const styles = StyleSheet.create({
     color: colors.onAccent,
     fontWeight: '600',
   },
+
+  // --- Rótulos e campos de texto ---
   label: {
     color: colors.textSecondary,
     fontSize: 13,
     marginBottom: 8,
     marginTop: 16,
   },
+  // Rótulo do primeiro campo de um card (sem margem superior extra)
   labelFirst: {
     color: colors.textSecondary,
     fontSize: 13,
@@ -124,6 +147,8 @@ export const styles = StyleSheet.create({
     fontSize: 14,
     color: colors.inputText,
   },
+
+  // --- Seletor dropdown e lista de sugestões (locais da expedição) ---
   selectInput: {
     backgroundColor: colors.inputBackground,
     borderRadius: 10,
@@ -163,6 +188,8 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 11,
   },
+
+  // --- Campos multilinha (observações, diário e descrição) ---
   textArea: {
     backgroundColor: colors.inputBackground,
     borderRadius: 10,
@@ -172,9 +199,12 @@ export const styles = StyleSheet.create({
     color: colors.inputText,
     textAlignVertical: 'top',
   },
+  // Altura ampliada quando a tela está no modo Diário
   diaryTextArea: {
     minHeight: 230,
   },
+
+  // --- Textos auxiliares e mensagens de feedback em linha ---
   localOptionCidade: {
     color: colors.textSecondary,
     fontSize: 12,

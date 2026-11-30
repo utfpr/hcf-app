@@ -7,23 +7,51 @@ import { colors } from '@/theme/colors'
 
 import { descricaoAnexo, type MultimidiaState } from '../hooks/useMultimidia'
 
+import { useEffect, useRef } from 'react'
+import { ActivityIndicator, Animated, Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native'
+import { Camera, FileText, Mic, Pause, Play, Square, Upload, Video, X } from 'lucide-react-native'
+import VideoPlayer from 'react-native-video'
+
+import { colors } from '@/theme/colors'
+
+import { descricaoAnexo, type MultimidiaState } from '../hooks/useMultimidia'
+
+/**
+ * Componentes visuais da seção "Multimídia" para captura, seleção, pré-visualização e validação de anexos.
+ *
+ * Papel no app:
+ * - Fornece peças reutilizáveis conectadas ao estado de `useMultimidia`:
+ *   - `<ValidadorVideos>`: players ocultos que leem a duração de vídeos escolhidos.
+ *   - `<BotoesMidia>`: barra de botões (Foto, Vídeo, Áudio, Arquivo/Galeria) + banner de gravação.
+ *   - `<ListaAnexos>`: lista dos arquivos pendentes no aparelho com preview/player de áudio e remoção.
+ *   - `<Multimidia>`: composição completa (usada, por exemplo, no modal "Adicionar evidência").
+ */
+
+/** Propriedades base compartilhadas pelos subcomponentes de multimídia. */
 interface PecaProps {
+  /** Estado e funções retornados pelo hook `useMultimidia`. */
   state: MultimidiaState
   // Bloqueia os botões, por exemplo enquanto as evidências estão sendo enviadas
+  /** Quando `true`, desabilita as interações do usuário (ex.: durante o envio). */
   disabled?: boolean
 }
 
+/** Propriedades específicas da barra de botões de captura/upload (`BotoesMidia` e `Multimidia`). */
 interface BotoesMidiaProps extends PecaProps {
   // Lembrete: só foto (câmera e galeria), sem vídeo nem áudio
+  /** Oculta vídeo e áudio, deixando apenas captura de foto e seleção da galeria. */
   apenasFotos?: boolean
   // Rodapé fixo: todos os botões numa linha, ícone sobre o rótulo
+  /** Usa layout compacto em linha única com ícone acima do texto (para o `RodapeAcoes`). */
   compacto?: boolean
 }
 
+/** Área extra de toque (em px) ao redor de botões pequenos para facilitar o clique em telas móveis. */
 const HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 }
 
 /** Indicador visual pulsando enquanto o microfone está gravando */
 function BannerGravacao({ recordTime, onStop }: { recordTime: string; onStop: () => void }) {
+  // Valor animado de opacidade para o ponto vermelho piscar continuamente durante a gravação
   const pulso = useRef(new Animated.Value(1)).current
 
   useEffect(() => {
@@ -34,6 +62,7 @@ function BannerGravacao({ recordTime, onStop }: { recordTime: string; onStop: ()
       ]),
     )
     animacao.start()
+    // Interrompe a animação ao desmontar o banner para não vazar timers/processamento
     return () => animacao.stop()
   }, [pulso])
 
@@ -79,6 +108,10 @@ export function ValidadorVideos({ state }: Pick<PecaProps, 'state'>) {
   )
 }
 
+/**
+ * Barra de botões de captura/seleção de mídia (Foto, Vídeo, Áudio e Arquivo/Galeria)
+ * e banner de gravação ativa quando `isRecording` é verdadeiro.
+ */
 export function BotoesMidia({ state, disabled = false, apenasFotos = false, compacto = false }: BotoesMidiaProps) {
   const { isRecording, recordTime, isCapturing } = state
   const botao = [styles.mediaButton, compacto && styles.mediaButtonCompacto]
@@ -106,6 +139,7 @@ export function BotoesMidia({ state, disabled = false, apenasFotos = false, comp
         )}
 
         {apenasFotos ? null : (
+          // O botão de áudio permanece clicável mesmo durante `isRecording` para permitir parar a gravação
           <TouchableOpacity
             style={[...botao, isRecording && styles.mediaButtonRecording]}
             onPress={state.alternarGravacao}
@@ -139,6 +173,7 @@ export function ListaAnexos({ state, disabled = false }: PecaProps) {
     <>
       {pendentes.map(item => (
         <View key={item.id} style={styles.previewRow}>
+          {/* Escolhe a miniatura conforme o tipo: imagem real, botão play/pause para áudio ou ícone genérico */}
           {item.tipo === 'imagem' ? (
             <Image source={{ uri: item.payload.arquivo.uri }} style={styles.thumb} />
           ) : item.tipo === 'audio' ? (
@@ -187,7 +222,9 @@ export function Multimidia({ state, disabled = false, apenasFotos = false }: Omi
   )
 }
 
+/** Folha de estilos dos botões de mídia, banner de gravação, lista de previews e player oculto. */
 const styles = StyleSheet.create({
+  /** Faixa destacada em vermelho exibida enquanto o microfone está gravando. */
   recordingBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -200,12 +237,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     marginBottom: 10,
   },
+  /** Ponto circular pulsante indicador de gravação ativa. */
   recordingDot: {
     width: 10,
     height: 10,
     borderRadius: 5,
     backgroundColor: colors.danger,
   },
+  /** Área central do banner alinhando o texto "Gravando áudio..." e o cronômetro. */
   recordingInfo: {
     flex: 1,
     flexDirection: 'row',
@@ -213,17 +252,20 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingRight: 8,
   },
+  /** Título do banner de gravação. */
   recordingTitle: {
     color: colors.danger,
     fontSize: 13,
     fontWeight: '700',
   },
+  /** Cronômetro com dígitos monoespaçados (`tabular-nums`) para evitar saltos visuais a cada segundo. */
   recordingTimer: {
     color: colors.textPrimary,
     fontSize: 14,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },
+  /** Botão vermelho de "Parar" dentro do banner de gravação. */
   stopButton: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -233,22 +275,26 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     paddingHorizontal: 10,
   },
+  /** Texto do botão "Parar" no banner. */
   stopButtonText: {
     color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '700',
   },
+  /** Grade padrão dos botões de mídia (2 colunas com quebra de linha). */
   mediaRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 12,
     marginBottom: 12,
   },
+  /** Variante compacta em linha única sem quebra para o rodapé fixo. */
   mediaRowCompacta: {
     flexWrap: 'nowrap',
     gap: 8,
     marginBottom: 8,
   },
+  /** Estilo base de cada botão de mídia (Foto, Vídeo, Áudio, Arquivo). */
   mediaButton: {
     width: '47%',
     backgroundColor: colors.background,
@@ -261,6 +307,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
+  /** Ajuste do botão no modo compacto (largura flexível, ícone em cima do texto). */
   mediaButtonCompacto: {
     width: undefined,
     flex: 1,
@@ -268,18 +315,24 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     gap: 2,
   },
+  /** Destaque vermelho aplicado ao botão de áudio enquanto grava. */
   mediaButtonRecording: {
     borderColor: colors.danger,
     backgroundColor: 'rgba(239, 68, 68, 0.16)',
   },
+  /** Texto padrão dos botões de mídia. */
   mediaButtonText: { color: colors.onAccent, fontSize: 13 },
+  /** Texto menor para caber nos botões compactos do rodapé. */
   mediaButtonTextCompacto: { fontSize: 12 },
+  /** Cor e peso do texto "Parar" durante gravação ativa. */
   mediaButtonTextRecording: { color: colors.danger, fontWeight: '700' },
+  /** Mensagem de erro exibida abaixo dos botões no componente completo `<Multimidia>`. */
   error: {
     color: colors.danger,
     fontSize: 12,
     marginBottom: 12,
   },
+  /** Linha de pré-visualização de um anexo pendente na fila local. */
   previewRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -289,17 +342,23 @@ const styles = StyleSheet.create({
     padding: 8,
     marginBottom: 8,
   },
+  /** Miniatura quadrada da imagem ou do ícone do anexo. */
   thumb: { width: 44, height: 44, borderRadius: 8 },
+  /** Fundo e centralização quando a miniatura é um ícone (áudio, vídeo ou arquivo). */
   thumbIcon: {
     backgroundColor: colors.borderAlt,
     justifyContent: 'center',
     alignItems: 'center',
   },
+  /** Dimensão zerada para o player invisível que valida a duração dos vídeos. */
   hiddenVideo: {
     width: 0,
     height: 0,
   },
+  /** Coluna flexível com o nome e os metadados do anexo. */
   previewInfo: { flex: 1 },
+  /** Nome do arquivo truncado em uma linha. */
   previewName: { color: colors.textPrimary, fontSize: 12 },
+  /** Subtítulo com tipo + tamanho/duração ou aviso de verificação de vídeo. */
   previewMeta: { color: colors.textSecondary, fontSize: 11, marginTop: 2 },
 })

@@ -40,8 +40,24 @@ import { RegistroCard } from './components/RegistroCard'
 import type { Evidencia, RegistroExpedicao } from '../evento/types'
 import { AdicionarEvidenciaModal } from './components/AdicionarEvidenciaModal'
 
+/**
+ * Tela de detalhes da expedição (`ExpeditionDetail`).
+ *
+ * Como funciona na prática:
+ * - Carrega os dados da expedição (`useExpedition`), os registros de campo (`useRegistrosExpedicao`)
+ *   e os lembretes (`useLembretes`) com suporte offline-first.
+ * - Exibe informações gerais, equipe participante, aviso de permissão e botão para
+ *   sincronizar apenas os dados e mídias desta expedição.
+ * - Alterna entre as abas **Registros** (com busca, filtro Coleta/Diário, player de áudio
+ *   coordenado e anexação de evidências) e **Lembretes**.
+ * - Disponibiliza o botão flutuante `+` (quando a expedição não está finalizada e o usuário
+ *   pode registrar) para criar novas coletas, diários ou lembretes.
+ */
+
+/** Tipo de registro selecionado nos chips de filtro da aba Registros. */
 type FiltroTipo = 'todos' | 'COLETA' | 'DIARIO'
 
+/** Opções exibidas nos chips de filtro acima da lista de registros. */
 const OPCOES_TIPO: ReadonlyArray<OpcaoFiltro<FiltroTipo>> = [
   { valor: 'todos', rotulo: 'Todos' },
   { valor: 'COLETA', rotulo: 'Coletas' },
@@ -49,6 +65,10 @@ const OPCOES_TIPO: ReadonlyArray<OpcaoFiltro<FiltroTipo>> = [
 ]
 
 // Nome científico, família ou nº da coleta
+/**
+ * Verifica se um registro corresponde ao termo digitado na busca (comparando nome científico,
+ * família, número da coleta ou texto de observações).
+ */
 function registroBate(registro: RegistroExpedicao, busca: string): boolean {
   return contemTermo(registro.coleta?.nome_cientifico, busca)
     || contemTermo(registro.coleta?.familia, busca)
@@ -56,10 +76,14 @@ function registroBate(registro: RegistroExpedicao, busca: string): boolean {
     || contemTermo(registro.observacoes, busca)
 }
 
+/** Tipagem dos parâmetros de rota recebidos por `ExpeditionDetail`. */
 type ExpeditionDetailRouteProp = RouteProp<RootStackParamList, 'ExpeditionDetail'>
+/** Tipagem do objeto de navegação a partir de `ExpeditionDetail`. */
 type ExpeditionDetailNavigationProp = NativeStackNavigationProp<RootStackParamList, 'ExpeditionDetail'>
 
-
+/**
+ * Componente principal da tela de detalhes de uma expedição.
+ */
 export function ExpeditionDetailScreen() {
   const navigation = useNavigation<ExpeditionDetailNavigationProp>()
   const route = useRoute<ExpeditionDetailRouteProp>()
@@ -69,35 +93,43 @@ export function ExpeditionDetailScreen() {
   const { user } = useAuth()
   const { sincronizar } = useOffline()
   const { progressoTexto } = useSync()
+  // Evita disparos simultâneos do botão "Sincronizar expedição"
   const [sincronizando, setSincronizando] = useState(false)
   // O indicador do RefreshControl só aparece quando o usuário puxa a tela: ligado
   // à revalidação das queries, ele piscava a cada gravação durante a sincronização
   const [puxando, setPuxando] = useState(false)
+  // Controla a visibilidade do menu flutuante aberto pelo botão "+"
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   // O SafeAreaView reserva espaço com padding, mas posição absoluta ignora padding:
   // sem somar o inset, os botões de navegação do Android cobrem o "+"
   const insets = useSafeAreaInsets()
+  // Modais/estados auxiliares de mídia: evidência aberta em tela cheia, áudio ativo e modal de anexo
   const [evidenciaAberta, setEvidenciaAberta] = useState<Evidencia | null>(null)
   const [audioAtivoId, setAudioAtivoId] = useState<number | null>(null)
   const [registroParaEvidencia, setRegistroParaEvidencia] = useState<RegistroExpedicao | null>(null)
 
+  // Aba selecionada e filtros da aba de Registros
   const [activeTab, setActiveTab] = useState<'registros' | 'lembretes'>('registros')
   const [filtroTipo, setFiltroTipo] = useState<FiltroTipo>('todos')
   const [buscaRegistro, setBuscaRegistro] = useState('')
 
+  /** Abre uma evidência no visualizador em tela cheia, interrompendo qualquer áudio tocando. */
   function handleOpenEvidencia(evidencia: Evidencia) {
     // Para o áudio que estiver tocando antes de abrir a foto/vídeo
     setAudioAtivoId(null)
     setEvidenciaAberta(evidencia)
   }
 
+  /** Abre o modal para anexar novas evidências a um registro, parando áudios ativos antes. */
   function handleAddEvidencia(registro: RegistroExpedicao) {   // <- NOVO
     setAudioAtivoId(null) // para o áudio que estiver tocando
     setRegistroParaEvidencia(registro)
   }
 
+  // Consultas principais da tela (detalhes da expedição, registros e lembretes)
   const { data, error, loading, refresh } = useExpedition(Number(expeditionId))
   const registros = useRegistrosExpedicao(Number(expeditionId))
+  // Aplica filtro por tipo (COLETA/DIARIO) e busca textual sobre os registros carregados
   const registrosFiltrados = useMemo(() => (registros.data ?? []).filter(registro => (
     (filtroTipo === 'todos' || registro.tipo === filtroTipo)
     && (!buscaRegistro.trim() || registroBate(registro, buscaRegistro))
@@ -107,6 +139,7 @@ export function ExpeditionDetailScreen() {
   // como os registros: a aba não pagina
   const lembretes = useLembretes({ expedicao_id: Number(expeditionId), limite: 100 })
 
+  /** Atualiza expedição, registros e lembretes em conjunto no gesto de puxar a tela. */
   async function handleRefresh() {
     setPuxando(true)
     try {
@@ -117,6 +150,7 @@ export function ExpeditionDetailScreen() {
   }
 
   // Sincroniza só o que é desta expedição (registros, lembretes e mídia), igual à tela de sincronização
+  /** Envia alterações pendentes e baixa atualizações apenas desta expedição, exibindo toast ao final. */
   async function handleSincronizarExpedicao() {
     if (sincronizando) return
     setSincronizando(true)
@@ -131,17 +165,20 @@ export function ExpeditionDetailScreen() {
     }
   }
 
+  /** Fecha o menu flutuante, para áudios e navega para o formulário de Coleta ou Diário. */
   function handleOpenForm(mode: EvidenceMode) {
     setIsMenuOpen(false)
     setAudioAtivoId(null)
     navigation.navigate('Formulario', { expeditionId, mode })
   }
 
+  /** Fecha o menu flutuante e navega para a criação/lista de lembretes da expedição. */
   function handleOpenLembrete() {
     setIsMenuOpen(false)
     navigation.navigate('Reminders', { expeditionId })
   }
 
+  /** Renderiza a barra superior fixa com botão de voltar e título centralizado. */
   function renderHeader() {
     return (
       <View style={styles.header}>
@@ -219,6 +256,7 @@ export function ExpeditionDetailScreen() {
           />
         )}
       >
+        {/* Identificação, período e status atual da expedição */}
         <Text style={styles.expeditionName}>
           {data.descricao ?? `Expedição #${data.id}`}
         </Text>
@@ -234,6 +272,7 @@ export function ExpeditionDetailScreen() {
 
         <View style={styles.divider} />
 
+        {/* Seção da equipe participante e eventual aviso de permissão somente leitura */}
         <View style={[styles.iconRow, styles.sectionHeader]}>
           <Users size={12} color={colors.textSecondary} />
           <Text style={styles.sectionTitleText}>EQUIPE</Text>
@@ -273,6 +312,7 @@ export function ExpeditionDetailScreen() {
           </Text>
         </TouchableOpacity>
 
+        {/* Seletor de abas entre Registros e Lembretes com contadores */}
         <View style={styles.tabContainer}>
           <TouchableOpacity
             style={[styles.tabButton, activeTab === 'registros' && styles.tabButtonActive]}
@@ -305,6 +345,7 @@ export function ExpeditionDetailScreen() {
             </View>
           ) : registros.data?.length ? (
             <View>
+              {/* Filtros por tipo e busca aplicados apenas quando há registros */}
               <View style={styles.filtrosRegistros}>
                 <FiltroChips opcoes={OPCOES_TIPO} selecionado={filtroTipo} onSelecionar={setFiltroTipo} />
                 <CampoBusca
@@ -337,6 +378,7 @@ export function ExpeditionDetailScreen() {
             </Text>
           )
         ) : (
+          /* Conteúdo da aba de Lembretes */
           lembretes.loading && !lembretes.data ? (
             <ActivityIndicator color={colors.accent} />
           ) : lembretes.error && !lembretes.data ? (
@@ -363,6 +405,7 @@ export function ExpeditionDetailScreen() {
       {/* Expedição finalizada é só para visualizar: sem o botão de novos registros */}
       {!isFinalizada && (
         <>
+          {/* Menu de ações rápidas (Coleta, Diário, Lembrete) exibido acima do botão "+" */}
           {isMenuOpen && podeRegistrar && (
             <View style={[styles.floatingMenu, { bottom: 100 + insets.bottom }]}>
               <TouchableOpacity style={[styles.menuOption, styles.iconRow]} onPress={() => handleOpenForm('collection')}>
@@ -379,6 +422,7 @@ export function ExpeditionDetailScreen() {
               </TouchableOpacity>
             </View>
           )}
+          {/* Botão flutuante "+" posicionado acima da barra de navegação do aparelho */}
           <TouchableOpacity
             style={[styles.floatingButton, { bottom: 24 + insets.bottom }, !podeRegistrar && styles.floatingButtonDisabled]}
             onPress={() => setIsMenuOpen(!isMenuOpen)}
@@ -391,6 +435,7 @@ export function ExpeditionDetailScreen() {
         </>
       )}
 
+      {/* Modais globais da tela: visualizador de foto/vídeo e anexo de novas evidências */}
       <EvidenciaViewer evidencia={evidenciaAberta} onClose={() => setEvidenciaAberta(null)} />
         
       <AdicionarEvidenciaModal
@@ -402,6 +447,7 @@ export function ExpeditionDetailScreen() {
   )
 }
 
+/** Estilos visuais da tela de detalhes da expedição. */
 const styles = StyleSheet.create({
   filtrosRegistros: {
     gap: 8,
@@ -411,6 +457,7 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
+  /** Barra superior com botão voltar, título e espaçador simétrico à direita. */
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -429,6 +476,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   headerSpacer: { width: 22 },
+  /** Padding inferior extra evita que o último card fique encoberto pelo botão "+". */
   container: {
     padding: 16,
     paddingBottom: 100,
@@ -446,6 +494,7 @@ const styles = StyleSheet.create({
   divider: { height: 1, backgroundColor: colors.border, marginVertical: 16, marginHorizontal: -16 },
   sectionHeader: { marginBottom: 8 },
   sectionTitleText: { color: colors.textSecondary, fontSize: 12, fontWeight: 700 },
+  /** Chips de integrantes que quebram linha automaticamente conforme a largura da tela. */
   teamRow: { flexDirection: 'row', flexWrap: 'wrap' },
   memberTag: {
     backgroundColor: colors.surfaceAlt,
@@ -458,6 +507,7 @@ const styles = StyleSheet.create({
   memberTagText: { color: colors.textPrimary, fontSize: 12 },
   emptyTeamText: { color: colors.textSecondary, fontSize: 13 },
   retryLink: { color: colors.accent, fontSize: 13, marginTop: 6 },
+  /** Barra de abas alternando entre Registros e Lembretes. */
   tabContainer: {
     flexDirection: 'row',
     gap: 8,
@@ -481,6 +531,7 @@ const styles = StyleSheet.create({
   tabTextActive: {
     color: colors.onAccent,
   },
+  /** Botão flutuante circular "+" fixado no canto inferior direito. */
   floatingButton: {
     position: 'absolute',
     bottom: 24,
@@ -493,6 +544,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   floatingButtonDisabled: { opacity: 0.4 },
+  /** Banner de alerta exibido para expedicionários fora da equipe. */
   avisoParticipantes: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -505,6 +557,7 @@ const styles = StyleSheet.create({
   },
   avisoParticipantesText: { color: colors.bell, fontSize: 12, flex: 1 },
   floatingButtonText: { color: colors.onAccent, fontSize: 28, lineHeight: 30 },
+  /** Pilha de opções flutuantes posicionada logo acima do botão "+". */
   floatingMenu: { position: 'absolute', bottom: 100, right: 24 },
   menuOption: {
     backgroundColor: colors.surfaceAlt,
@@ -515,6 +568,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   menuOptionText: { color: colors.textPrimary, fontSize: 16 },
+  /** Botão principal de sincronização desta expedição. */
   syncButton: {
     flexDirection: 'row',
     alignItems: 'center',

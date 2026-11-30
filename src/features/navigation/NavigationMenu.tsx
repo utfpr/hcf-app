@@ -15,15 +15,29 @@ import { useOfflineOpcional } from '@/features/offline/OfflineContext'
 import { RootNavigationProp, RootStackParamList } from '@/navigation/types'
 import { colors } from '@/theme/colors'
 
+/**
+ * Menu global de navegação lateral/suspenso acessível pelas telas principais do app.
+ *
+ * Como funciona na prática:
+ * - É aberto pelo botão "hambúrguer" no cabeçalho das telas (ex.: `HomeScreen`, `ExpeditionListScreen`).
+ * - Renderiza um `<Modal>` transparente posicionado exatamente abaixo do cabeçalho (`insets.top + headerHeight + 6`).
+ * - Consulta `useOfflineOpcional()` para exibir um badge com a quantidade de itens pendentes de
+ *   sincronização ao lado do item "Sincronização".
+ */
+
 /** Rotas que podem aparecer no menu de navegação */
 type MenuRoute = Extract<
   keyof RootStackParamList,
   'Home' | 'ExpeditionList' | 'Synchronization' | 'LembreteList' | 'UserProfile'
 >
 
+/** Estrutura de cada opção listada no menu. */
 interface MenuItem {
+  /** Nome da rota no `RootStackParamList` para onde o item navega. */
   route: MenuRoute
+  /** Texto exibido para o usuário. */
   label: string
+  /** Ícone vetorial exibido à esquerda do rótulo. */
   icon: ReactNode
 }
 
@@ -36,12 +50,17 @@ const ITEMS: MenuItem[] = [
   { route: 'UserProfile', label: 'Perfil do Usuário', icon: <UserRound size={24} color={colors.accent} /> },
 ]
 
+/** Propriedades aceitas pelo componente `<NavigationMenu>`. */
 interface NavigationMenuProps {
+  /** Controla se o modal do menu está visível. */
   visible: boolean
+  /** Função chamada ao fechar o menu (toque fora, botão voltar do Android ou escolha de rota). */
   onClose: () => void
   // Rota da tela que abriu o menu, destacada na lista
+  /** Rota da tela atual, usada para destacar o item ativo e evitar navegação redundante. */
   current: MenuRoute
   // Altura do cabeçalho da tela, para o menu abrir logo abaixo dele
+  /** Altura do cabeçalho da tela chamadora para alinhar verticalmente o painel do menu. */
   headerHeight: number
 }
 
@@ -55,6 +74,7 @@ interface NavigationMenuProps {
 export function NavigationMenu({ visible, onClose, current, headerHeight }: NavigationMenuProps) {
   const navigation = useNavigation<RootNavigationProp>()
   const insets = useSafeAreaInsets()
+  // Usa o hook opcional para não quebrar caso o menu seja renderizado em testes sem OfflineProvider
   const pendentes = useOfflineOpcional()?.pendentes ?? 0
 
   /** Fecha o menu e navega para a rota escolhida (se não for a tela atual) */
@@ -73,11 +93,14 @@ export function NavigationMenu({ visible, onClose, current, headerHeight }: Navi
       animationType="fade"
       onRequestClose={onClose}
     >
+      {/* Fundo semitransparente que fecha o menu quando tocado */}
       <Pressable style={styles.backdrop} onPress={onClose} />
+      {/* Painel flutuante posicionado logo abaixo do cabeçalho da tela */}
       <View style={[styles.menu, { top: insets.top + headerHeight + 6 }]}>
         <View style={styles.menuHeader}>
           <Text style={styles.menuTitle}>Navegação</Text>
         </View>
+        {/* Lista de rotas disponíveis no menu */}
         {ITEMS.map(item => (
           <TouchableOpacity
             key={item.route}
@@ -86,6 +109,7 @@ export function NavigationMenu({ visible, onClose, current, headerHeight }: Navi
           >
             <View style={styles.menuIcon}>{item.icon}</View>
             <Text style={styles.menuItemText}>{item.label}</Text>
+            {/* Badge de pendências offline exibido apenas na opção de Sincronização */}
             {item.route === 'Synchronization' && pendentes > 0 ? (
               <View style={styles.badge}>
                 <Text style={styles.badgeText}>{pendentes > 99 ? '99+' : pendentes}</Text>
@@ -98,6 +122,7 @@ export function NavigationMenu({ visible, onClose, current, headerHeight }: Navi
   )
 }
 
+/** Estilos do overlay escuro, caixa flutuante do menu, destaque do item ativo e badge de pendências. */
 const styles = StyleSheet.create({
   backdrop: {
     ...StyleSheet.absoluteFillObject,

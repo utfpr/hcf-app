@@ -1,6 +1,14 @@
 import { LembreteService } from './LembreteService'
 
+/**
+ * Testes unitários de `LembreteService`.
+ *
+ * Como o ambiente é simulado:
+ * - Um `httpClient` falso com funções `jest.fn()` substitui chamadas reais de rede.
+ * - O serviço é instanciado com esse mock para verificar endpoints, payloads e retornos.
+ */
 describe('LembreteService', () => {
+  // Mock completo dos métodos do HttpClient usados pelos serviços da aplicação
   const httpClient = {
     get: jest.fn(),
     post: jest.fn(),
@@ -11,6 +19,7 @@ describe('LembreteService', () => {
 
   const service = new LembreteService(httpClient as any)
 
+  // Limpa contadores e valores mockados antes de cada cenário
   beforeEach(() => jest.clearAllMocks())
 
   it('creates the reminder and returns the saved entity', async () => {
@@ -25,6 +34,7 @@ describe('LembreteService', () => {
 
     const result = await service.criar(payload)
 
+    // Garante que o POST atingiu a rota correta com o payload intacto e devolveu `response.data`
     expect(httpClient.post).toHaveBeenCalledWith('/v1/lembretes', payload)
     expect(result).toEqual(lembrete)
   })

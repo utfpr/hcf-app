@@ -8,11 +8,20 @@ import {
   View,
 } from 'react-native';
 
+/**
+ * Componente visual da tela de login ("Diário de Campo").
+ *
+ * Contém apenas a estrutura de interface e o estado local para exibir/ocultar
+ * a senha digitada, sem integração com formulário ou chamadas de API
+ * (a tela conectada ao fluxo real fica em `src/features/login/LoginScreen.tsx`).
+ */
 export function Login() {
+  // Controla se os caracteres da senha ficam ocultos (`false`) ou visíveis (`true`)
   const [isPasswordVisible, setIsPasswordVisible] = useState(false);
 
   return (
     <View style={styles.container}>
+      {/* Cabeçalho com a logo circular do herbário */}
       <View style={styles.logoContainer}>
         <Image
           source={require('../../assets/images/logoherbario.png')}
@@ -22,6 +31,7 @@ export function Login() {
 
       <Text style={styles.title}>Diário de Campo</Text>
 
+      {/* Bloco principal do formulário de acesso */}
       <View style={styles.form}>
         <Text style={styles.label}>E-mail</Text>
 
@@ -35,6 +45,7 @@ export function Login() {
 
         <Text style={styles.label}>Senha</Text>
 
+        {/* Container relativo para posicionar o botão "Mostrar/Ocultar" sobre a direita do campo */}
         <View style={styles.passwordContainer}>
           <TextInput
             style={[styles.input, styles.passwordInput]}
@@ -47,6 +58,7 @@ export function Login() {
 
           <TouchableOpacity
             style={styles.passwordToggle}
+            // Alterna o booleano usando a forma funcional para sempre ler o valor mais recente
             onPress={() => setIsPasswordVisible(visible => !visible)}
             accessibilityRole="button"
             accessibilityLabel={
@@ -63,6 +75,7 @@ export function Login() {
           <Text style={styles.buttonText}>Entrar</Text>
         </TouchableOpacity>
 
+        {/* Aviso informativo sobre o funcionamento offline do aplicativo */}
         <Text style={styles.offlineText}>
           Modo offline — os dados serão sincronizados quando houver conexão
         </Text>
@@ -71,6 +84,7 @@ export function Login() {
   );
 }
 
+/** Estilos visuais da tela seguindo a paleta verde-escura institucional do app. */
 const styles = StyleSheet.create({
   container: {
     flex: 1,
@@ -81,7 +95,7 @@ const styles = StyleSheet.create({
   logoContainer: {
     width: 122,
     height: 122,
-    borderRadius: 61,
+    borderRadius: 61, // Metade da largura/altura para formar um círculo perfeito
     backgroundColor: '#E8F1ED',
     alignSelf: 'center',
     justifyContent: 'center',
@@ -130,6 +144,7 @@ const styles = StyleSheet.create({
   },
 
   passwordInput: {
+    // Espaço extra à direita para o texto digitado não ficar embaixo do botão "Mostrar/Ocultar"
     paddingRight: 86,
   },
 

@@ -23,15 +23,18 @@ import {
   type ToastInput,
 } from './FeedbackContext'
 
-// Erro fica mais tempo: costuma ter uma instrução para ler
+// Erro fica mais tempo na tela porque costuma trazer uma instrução para o usuário ler.
+// O tipo `Record<TipoToast, number>` obriga que todos os tipos de toast tenham uma duração definida.
 const DURACAO_MS: Record<TipoToast, number> = { sucesso: 3500, info: 3500, erro: 5000 }
 
+/** Cor da borda lateral e do ícone para cada tipo de toast. */
 const COR: Record<TipoToast, string> = {
   sucesso: colors.accent,
   info: colors.diary,
   erro: colors.danger,
 }
 
+/** Componente de ícone correspondente a cada tipo de toast. */
 const ICONE: Record<TipoToast, typeof Info> = {
   sucesso: CircleCheck,
   info: Info,
@@ -39,19 +42,24 @@ const ICONE: Record<TipoToast, typeof Info> = {
 }
 
 interface ToastAtual extends ToastInput {
-  // Muda a cada aviso, mesmo com o mesmo texto: reinicia o tempo e a animação
+  // Muda a cada novo aviso, mesmo com texto repetido: usado como `key` para reiniciar o timer e a animação
   id: number
 }
 
 /**
- * Avisos e perguntas no visual do app, no lugar dos diálogos nativos do
- * Android/iOS (Alert.alert). Fica acima de Auth e Offline, que também avisam.
+ * Provedor global de avisos (`toast`) e perguntas (`dialogo`) no visual do app,
+ * substituindo os diálogos nativos do Android/iOS (`Alert.alert`).
+ * Deve envolver a aplicação acima de Auth e Offline, pois ambos também disparam avisos.
  */
 export function FeedbackProvider({ children }: { children: ReactNode }) {
+  // Estado do toast atualmente visível (`null` = nenhum toast na tela)
   const [toastAtual, setToastAtual] = useState<ToastAtual | null>(null)
+  // Estado do diálogo atualmente aberto (`null` = modal fechado)
   const [dialogoAtual, setDialogoAtual] = useState<DialogoInput | null>(null)
+  // `useRef` guarda um contador que persiste entre renderizações sem causar nova renderização ao mudar
   const proximoId = useRef(1)
 
+  // `useCallback` mantém a mesma referência de função entre renders para não re-renderizar quem usa `useFeedback()`
   const toast = useCallback((input: ToastInput) => {
     setToastAtual({ ...input, id: proximoId.current++ })
   }, [])
@@ -60,37 +68,53 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
     setDialogoAtual(input)
   }, [])
 
+  // `useMemo` evita recriar o objeto `{ toast, dialogo }` a cada renderização do Provider
   const value = useMemo<FeedbackContextValue>(() => ({ toast, dialogo }), [toast, dialogo])
 
   return (
     <FeedbackContext.Provider value={value}>
+      {/* Toda a árvore de telas do aplicativo fica aqui dentro */}
       {children}
+
+      {/* `key={toastAtual.id}` faz o React desmontar o toast antigo e montar o novo do zero */}
       {toastAtual ? <Toast key={toastAtual.id} toast={toastAtual} aoFechar={() => setToastAtual(null)} /> : null}
+
       <Dialogo dialogo={dialogoAtual} aoFechar={() => setDialogoAtual(null)} />
     </FeedbackContext.Provider>
   )
 }
 
+/**
+ * Cartão flutuante de notificação no topo da tela que entra deslizando,
+ * fecha automaticamente após alguns segundos ou ao ser tocado pelo usuário.
+ */
 function Toast({ toast, aoFechar }: { toast: ToastAtual; aoFechar: () => void }) {
+  // `insets.top` dá a altura segura abaixo da barra de status / notch do aparelho
   const insets = useSafeAreaInsets()
   const tipo = toast.tipo ?? 'info'
   const Icone = ICONE[tipo]
+  // Valor animado que vai de 0 (invisível/escondido) até 1 (totalmente visível)
   const visibilidade = useRef(new Animated.Value(0)).current
 
+  /** Anima a saída (fade out) e só depois avisa o Provider para remover o componente. */
   const fechar = useCallback(() => {
     Animated.timing(visibilidade, { toValue: 0, duration: 180, useNativeDriver: true }).start(aoFechar)
   }, [visibilidade, aoFechar])
 
+  // Ao montar o toast: anima a entrada e agenda o fechamento automático
   useEffect(() => {
     Animated.timing(visibilidade, { toValue: 1, duration: 200, useNativeDriver: true }).start()
     const timer = setTimeout(fechar, DURACAO_MS[tipo])
+    // Função de limpeza: cancela o timer se o toast for substituído ou desmontado antes da hora
     return () => clearTimeout(timer)
   }, [visibilidade, fechar, tipo])
 
+  // Converte a escala 0..1 em um deslocamento vertical suave (-16px até 0px)
   const translateY = visibilidade.interpolate({ inputRange: [0, 1], outputRange: [-16, 0] })
 
   return (
     <Animated.View
+      // `box-none` permite tocar normalmente na tela atrás da área transparente ao redor do toast
       pointerEvents="box-none"
       style={[styles.toastArea, { top: insets.top + 8, opacity: visibilidade, transform: [{ translateY }] }]}
     >
@@ -111,18 +135,25 @@ function Toast({ toast, aoFechar }: { toast: ToastAtual; aoFechar: () => void })
   )
 }
 
+/**
+ * Janela modal centralizada para confirmações e escolhas com múltiplos botões.
+ */
 function Dialogo({ dialogo, aoFechar }: { dialogo: DialogoInput | null; aoFechar: () => void }) {
+  // Procura se existe algum botão marcado como `'cancelar'` para associá-lo ao "Voltar" do Android
   const cancelar = dialogo?.acoes.find(acao => acao.estilo === 'cancelar')
+  // Guarda temporariamente a ação escolhida até o modal terminar de fechar no iOS
   const pendente = useRef<AcaoDialogo | undefined>(undefined)
 
+  /** Executa o callback da ação pendente (se existir) e limpa a referência. */
   function executarPendente() {
     const acao = pendente.current
     pendente.current = undefined
     acao?.aoPressionar?.()
   }
 
-  // No iOS, abrir outra tela (ex.: a câmera) com o Modal ainda fechando falha:
-  // a ação espera o onDismiss. O Android não tem onDismiss e não tem o problema.
+  // No iOS, abrir outra tela ou recurso nativo (ex.: câmera) enquanto o Modal ainda está
+  // fechando falha silenciosamente: por isso a ação espera o evento `onDismiss` do Modal.
+  // O Android não possui `onDismiss` e não sofre desse problema, então executa na hora.
   function escolher(acao: AcaoDialogo | undefined) {
     pendente.current = acao
     aoFechar()
@@ -133,10 +164,11 @@ function Dialogo({ dialogo, aoFechar }: { dialogo: DialogoInput | null; aoFechar
     <Modal
       visible={dialogo !== null}
       transparent
+      // Faz o fundo escurecido do modal cobrir também a barra de status no Android
       statusBarTranslucent
       animationType="fade"
       onDismiss={executarPendente}
-      // Voltar do Android: só fecha quando há uma opção de cancelar
+      // Botão "Voltar" do Android: só fecha quando há uma opção de cancelar definida
       onRequestClose={() => { if (cancelar) escolher(cancelar) }}
     >
       <View style={styles.fundo}>
@@ -181,8 +213,8 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 16,
     right: 16,
-    zIndex: 1000,
-    elevation: 10,
+    zIndex: 1000, // Garante que o toast fique acima de outros elementos no iOS
+    elevation: 10, // Garante que o toast fique acima de outros elementos no Android
   },
   toast: {
     flexDirection: 'row',
@@ -194,7 +226,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
     borderColor: colors.borderAlt,
-    borderLeftWidth: 4,
+    borderLeftWidth: 4, // Faixa colorida à esquerda indicando sucesso, info ou erro
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
@@ -246,7 +278,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   acao: {
-    minHeight: 44,
+    minHeight: 44, // Altura mínima recomendada para toque confortável em dispositivos móveis
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 10,

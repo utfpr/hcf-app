@@ -1,6 +1,18 @@
 import { SyncService } from './SyncService'
 
+/**
+ * Testes unitários da etapa de download (`SyncService.baixar`) e limpeza (`limparEnviados`).
+ *
+ * Como o ambiente é simulado:
+ * - `criarHttpClient()` simula as respostas HTTP da API para expedições, detalhes, eventos, evidências e lembretes.
+ * - `criarStore()` simula o `OfflineStore` em memória com funções `jest.fn()` para inspecionar os argumentos gravados.
+ * - O foco principal é garantir que todas as gravações ocorrem em modo silencioso (`{ silencioso: true }`),
+ *   deixando a notificação das telas para o `OfflineContext` ao final do fluxo.
+ */
+
+// Fixture mínima de uma expedição retornada pela API
 const expedicao = { id: 3, descricao: 'Teste', data_inicio: '2026-10-18', data_fim: '2026-10-31', cidade_id: 1 }
+// Helper para montar respostas paginadas no formato esperado por `todasPaginas()`
 const pagina = <T>(itens: T[]) => ({ itens, total: itens.length, limite: 100, pagina: 1 })
 
 // Responde cada rota que a baixa consulta
@@ -17,6 +29,7 @@ function criarHttpClient() {
   }
 }
 
+// Cria um mock do OfflineStore com fila de pendências vazia e espiões em todas as gravações
 function criarStore() {
   const pendencias = { proximo_seq: 1, eventos: [], midias: [], lembretes: [] }
   return {
@@ -35,6 +48,7 @@ function criarStore() {
   }
 }
 
+// Cenário de integração entre baixar() e limparEnviados() quanto ao silenciamento de eventos de UI
 describe('SyncService.baixar / limparEnviados', () => {
   it('grava tudo em silêncio, para as telas relerem uma vez só no fim', async () => {
     const store = criarStore()
@@ -43,6 +57,7 @@ describe('SyncService.baixar / limparEnviados', () => {
     await sync.baixar()
     await sync.limparEnviados()
 
+    // Verifica todas as operações de escrita realizadas durante a baixa e limpeza
     const gravacoes = [
       store.gravarExpedicoes,
       store.gravarDetalhe,

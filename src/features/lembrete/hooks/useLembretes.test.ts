@@ -4,6 +4,17 @@ import type { Pendencias } from '@/features/offline/types'
 import type { Lembrete } from '../types'
 import { filtrarLembretes } from './useLembretes'
 
+/**
+ * Testes unitários da filtragem de lembretes por expedição (`filtrarLembretes`)
+ * e da integração com `mesclarLembretes`.
+ *
+ * Como o ambiente é simulado:
+ * - Não há mocks de contexto React ou storage: são criadas fixtures puras em
+ *   memória (`lembrete(...)` e um objeto `Pendencias`) para validar o filtro
+ *   de expedição tanto em itens já sincronizados quanto em itens pendentes no aparelho.
+ */
+
+/** Fábrica auxiliar (fixture) para criar um objeto `Lembrete` válido para os testes. */
 function lembrete(id: number, expedicaoId: number | null, dataColeta = '2026-11-20'): Lembrete {
   return {
     id,
@@ -18,6 +29,7 @@ function lembrete(id: number, expedicaoId: number | null, dataColeta = '2026-11-
 }
 
 describe('filtrarLembretes por expedição', () => {
+  // Garante isolamento por expedição e ordenação padrão por data_coleta:asc (id 4 antes do id 1)
   it('mostra só os lembretes da expedição, deixando de fora os sem expedição', () => {
     const lembretes = [lembrete(1, 3), lembrete(2, 4), lembrete(3, null), lembrete(4, 3, '2026-11-01')]
 
@@ -26,12 +38,14 @@ describe('filtrarLembretes por expedição', () => {
     expect(daExpedicao3.map(l => l.id)).toEqual([4, 1])
   })
 
+  // Sem `expedicao_id`, lembretes de qualquer expedição ou avulsos permanecem na lista
   it('sem o filtro, continua mostrando todos', () => {
     const lembretes = [lembrete(1, 3), lembrete(2, 4), lembrete(3, null)]
 
     expect(filtrarLembretes(lembretes, {})).toHaveLength(3)
   })
 
+  // Valida que um lembrete salvo apenas na fila offline já aparece filtrado na sua expedição
   it('um lembrete ainda não sincronizado já aparece na expedição de onde foi criado', () => {
     const pendencias: Pendencias = {
       proximo_seq: 2,

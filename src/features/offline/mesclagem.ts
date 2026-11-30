@@ -10,18 +10,33 @@ import type {
   StatusPendencia,
 } from './types'
 
+/**
+ * Funções puras de mesclagem entre o cache baixado da API e as pendências locais.
+ *
+ * Como funciona na prática:
+ * 1. As telas do app leem os dados remotos em cache e combinam com o que ainda está na
+ *    fila offline (`pendencias.json`) sem duplicar itens já confirmados pelo `client_uuid`.
+ * 2. Itens locais recebem IDs negativos (`-seq`) até ganharem um ID real da API.
+ * 3. Coletas com o mesmo `numero_coleta` são unificadas em um único card, mantendo as
+ *    evidências agrupadas e propagando sempre o pior `syncStatus` (`error > pending > synced`).
+ */
+
+// Lista completa de campos botânicos compartilhados entre lembretes e fichas de coleta
 const CAMPOS_FICHA: Array<keyof FichaComum> = [
   'familia', 'nome_popular', 'nome_cientifico', 'municipio', 'estado', 'referencia_local',
   'tipo_vegetacao', 'solo', 'relevo', 'substrato', 'tronco_com_casca', 'associacoes',
   'folhas', 'habito', 'frutos', 'flores', 'luminosidade',
 ]
 
+// Campos adicionais exclusivos de uma coleta botânica
 const CAMPOS_FICHA_COLETA: Array<keyof FichaColeta> = [
   ...CAMPOS_FICHA, 'altura', 'exsudado', 'flores_cor_calice', 'flores_cor_corola',
 ]
 
+// Ordem de gravidade usada por `piorStatus` para resumir o estado de cards e expedições
 const PESO: Record<SyncStatus, number> = { synced: 0, syncing: 1, pending: 2, error: 3 }
 
+/** Converte o status interno da fila offline (`'sent'`) para o status visual da UI (`'synced'`). */
 export function syncStatusDe(status: StatusPendencia): SyncStatus {
   if (status === 'sent') return 'synced'
   return status
@@ -32,6 +47,7 @@ export function piorStatus(statuses: SyncStatus[]): SyncStatus {
   return statuses.reduce<SyncStatus>((pior, atual) => (PESO[atual] > PESO[pior] ? atual : pior), 'synced')
 }
 
+// Preenche com `null` os campos opcionais não informados no payload para manter o mesmo formato vindo da API
 function fichaCompleta<T>(
   parcial: Partial<Record<keyof T, string | null>> | undefined,
   campos: Array<keyof T>,
@@ -40,6 +56,7 @@ function fichaCompleta<T>(
   return Object.fromEntries(campos.map(campo => [campo, parcial[campo] ?? null])) as T
 }
 
+// Adapta uma mídia ainda na fila local para o formato `Evidencia` exibido nos cards e galerias
 function midiaParaEvidencia(midia: MidiaPendente, eventoId: number): Evidencia {
   return {
     id: -midia.seq,
@@ -59,6 +76,7 @@ function midiaParaEvidencia(midia: MidiaPendente, eventoId: number): Evidencia {
   }
 }
 
+// Busca na fila todas as mídias vinculadas a um evento, seja pelo ID da API ou pelo `local_id`
 function midiasDoEvento(pendencias: Pendencias, evento: { id?: number; local_id?: string }): MidiaPendente[] {
   return pendencias.midias.filter(midia => midia.alvo.tipo === 'evento' && (
     (evento.id !== undefined && midia.alvo.evento_id === evento.id)
@@ -66,6 +84,7 @@ function midiasDoEvento(pendencias: Pendencias, evento: { id?: number; local_id?
   ))
 }
 
+// Constrói um `RegistroExpedicao` a partir de um evento ainda não baixado do cache
 function eventoParaRegistro(evento: EventoPendente, midias: MidiaPendente[]): RegistroExpedicao {
   const id = evento.remote_id ?? -evento.seq
   const evidencias = midias.map(midia => midiaParaEvidencia(midia, id))
@@ -100,6 +119,7 @@ export function mesclarRegistros(
   pendencias: Pendencias,
   expedicaoId: number,
 ): RegistroExpedicao[] {
+  // Índice de UUIDs já presentes no cache para deduplicar eventos e evidências enviados
   const uuidsNoCache = new Set<string>()
   cache.forEach(registro => {
     if (registro.client_uuid) uuidsNoCache.add(registro.client_uuid)
@@ -108,6 +128,7 @@ export function mesclarRegistros(
     })
   })
 
+  // Para registros já vindos da API, anexa apenas as mídias locais que ainda não voltaram na baixa
   const remotos = cache.map(registro => {
     const midias = midiasDoEvento(pendencias, { id: registro.id })
       .filter(midia => !uuidsNoCache.has(midia.local_id))
@@ -121,6 +142,7 @@ export function mesclarRegistros(
     }
   })
 
+  // Eventos criados no aparelho que ainda não apareceram no cache da API
   const locais = pendencias.eventos
     .filter(evento => evento.expedicao_id === expedicaoId && !uuidsNoCache.has(evento.local_id))
     .map(evento => eventoParaRegistro(
@@ -129,10 +151,12 @@ export function mesclarRegistros(
         .filter(midia => !uuidsNoCache.has(midia.local_id)),
     ))
 
+  // Agrupa coletas de mesmo número e ordena da captura mais recente para a mais antiga
   return juntarPorNumero([...locais, ...remotos])
     .sort((a, b) => b.data_captura.localeCompare(a.data_captura))
 }
 
+/** Extrai o número da coleta normalizado (sem espaços extras), ou `null` para diários e vazios. */
 export function numeroDaColeta(registro: Pick<RegistroExpedicao, 'tipo' | 'numero_coleta'>): string | null {
   if (registro.tipo !== 'COLETA') return null
   return registro.numero_coleta?.trim() || null
@@ -159,10 +183,12 @@ function juntarPorNumero(registros: RegistroExpedicao[]): RegistroExpedicao[] {
   const juntados = [...grupos.values()].map(grupo => {
     if (grupo.length === 1) return grupo[0]
 
+    // Prioriza o registro já existente na API (id positivo) como dados principais do card
     const base = grupo.find(registro => registro.id > 0) ?? grupo[0]
     const evidencias = grupo
       .flatMap(registro => registro.evidencias)
       .sort((a, b) => a.data_captura.localeCompare(b.data_captura))
+    // Mantém a data de captura mais antiga entre os registros agrupados
     const dataCaptura = grupo
       .map(registro => registro.data_captura)
       .reduce((menor, atual) => (atual < menor ? atual : menor))
@@ -204,6 +230,7 @@ export function statusDaExpedicao(pendencias: Pendencias, expedicaoId: number): 
   return piorStatus([...eventos, ...midias].map(item => syncStatusDe(item.status)))
 }
 
+// Converte um lembrete da fila local para o modelo completo `Lembrete` usado pelas telas
 function lembretePendenteParaLembrete(lembrete: LembretePendente, midias: MidiaPendente[]): Lembrete {
   const ficha = fichaCompleta<FichaComum>(lembrete.payload, CAMPOS_FICHA) as FichaComum
   return {
@@ -231,6 +258,7 @@ function lembretePendenteParaLembrete(lembrete: LembretePendente, midias: MidiaP
 
 /** Lembretes da API mais os que ainda estão no aparelho */
 export function mesclarLembretes(cache: Lembrete[], pendencias: Pendencias): Lembrete[] {
+  // Evita duplicar lembretes que já retornaram da API na última baixa
   const uuidsNoCache = new Set(cache.map(lembrete => lembrete.client_uuid).filter(Boolean))
 
   const midiasDe = (lembrete: { id?: number; local_id?: string }) => pendencias.midias.filter(midia => (
@@ -240,11 +268,13 @@ export function mesclarLembretes(cache: Lembrete[], pendencias: Pendencias): Lem
     )
   ))
 
+  // Lembretes já no cache herdam eventual status de erro/pendência de mídias recém-anexadas localmente
   const remotos = cache.map(lembrete => ({
     ...lembrete,
     syncStatus: piorStatus(midiasDe({ id: lembrete.id }).map(midia => syncStatusDe(midia.status))),
   }))
 
+  // Lembretes criados localmente que ainda não constam no cache remoto
   const locais = pendencias.lembretes
     .filter(lembrete => !uuidsNoCache.has(lembrete.local_id))
     .map(lembrete => lembretePendenteParaLembrete(

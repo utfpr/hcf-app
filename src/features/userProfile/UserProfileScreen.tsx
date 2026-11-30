@@ -12,6 +12,18 @@ import { TipoUsuario } from '@/types/usuario';
 import { colors } from '@/theme/colors';
 import { Button } from '@/components/forms/Button';
 
+/**
+ * Tela de perfil do usuário autenticado (`UserProfileScreen`).
+ *
+ * Como funciona na prática:
+ * 1. Exibe os dados do usuário vindos do `AuthContext` (nome, e-mail e cargo traduzido de `tipo_usuario_id`).
+ * 2. Permite encerrar a sessão (`logOut`), mas aplica uma trava de segurança offline:
+ *    só libera o logout quando há Wi-Fi e nenhuma pendência/sincronização em andamento,
+ *    evitando perda de dados coletados em campo que ainda não foram enviados ao servidor.
+ * 3. Conecta-se com `AuthContext`, `OfflineContext`, `useConexao` e `FeedbackContext` (diálogo de confirmação).
+ */
+
+/** Converte o código numérico de `TipoUsuario` no rótulo legível exibido na interface. */
 function getRoleName(tipo?: TipoUsuario) {
   // A API manda tipo_usuario_id como string ("4").
   switch (Number(tipo)) {
@@ -28,14 +40,22 @@ function getRoleName(tipo?: TipoUsuario) {
   }
 }
 
+/**
+ * Tela que mostra informações da conta do pesquisador e a ação protegida de logout.
+ */
 export function UserProfileScreen() {
   const navigation = useNavigation();
+  // Serviço de diálogos modais padronizados do app
   const { dialogo } = useFeedback();
+  // Respeita as áreas seguras (barra de status no topo e botões/gestos do sistema embaixo)
   const insets = useSafeAreaInsets();
   // logOut() encerra a sessão e apaga os dados do aparelho; a navegação volta sozinha para o login
   const { user, logOut } = useAuth();
+  // Quantidade de alterações locais ainda não enviadas e flag de sincronização ativa
   const { pendentes, sincronizando } = useOffline();
+  // Verifica se o aparelho está conectado via Wi-Fi antes de permitir apagar o cache local no logout
   const { wifi } = useConexao();
+  // Indica que a limpeza de sessão/cache após confirmação está em execução
   const [saindo, setSaindo] = useState(false);
 
   // Só sai com Wi-Fi e com tudo enviado (app → API); senão o que está no aparelho se perderia.
@@ -45,6 +65,7 @@ export function UserProfileScreen() {
   else if (pendentes > 0) motivoBloqueio = `Sincronize ${pendentes} item(ns) pendente(s) antes de sair.`;
   else if (!wifi) motivoBloqueio = 'Conecte-se a uma rede Wi-Fi para sair.';
 
+  /** Abre confirmação destrutiva e executa o logout quando não houver bloqueios. */
   function handleLogout() {
     if (motivoBloqueio) return;
     dialogo({
@@ -68,6 +89,7 @@ export function UserProfileScreen() {
     <View style={[styles.container, { paddingTop: insets.top }]}>
       {/* CABEÇALHO */}
       <View style={styles.header}>
+        {/* Botão de voltar para a tela anterior na pilha */}
         <Pressable
           style={styles.backButton}
           onPress={() => navigation.goBack()}
@@ -95,6 +117,7 @@ export function UserProfileScreen() {
         {/* INFORMAÇÕES */}
         <View style={styles.infoSection}>
           <View style={styles.infoCard}>
+            {/* Linha com o e-mail cadastrado do usuário */}
             <View style={styles.infoRow}>
               <Mail color={colors.textSecondary} size={20} />
               <View style={styles.infoTextContainer}>
@@ -105,6 +128,7 @@ export function UserProfileScreen() {
 
             <View style={styles.divider} />
 
+            {/* Linha com o cargo/nível de permissão traduzido de `tipo_usuario_id` */}
             <View style={styles.infoRow}>
               <Shield color={colors.textSecondary} size={20} />
               <View style={styles.infoTextContainer}>
@@ -117,6 +141,7 @@ export function UserProfileScreen() {
 
         {/* BOTÃO DE LOGOUT */}
         <View style={styles.actionSection}>
+          {/* Desabilitado sempre que houver pendência, sincronização em curso ou ausência de Wi-Fi */}
           <Button
             title="Sair / Logout"
             variant="secondary"
@@ -125,6 +150,7 @@ export function UserProfileScreen() {
             disabled={motivoBloqueio !== null}
             loading={saindo}
           />
+          {/* Explica abaixo do botão o motivo pelo qual o logout está temporariamente bloqueado */}
           {motivoBloqueio ? <Text style={styles.logoutBloqueado}>{motivoBloqueio}</Text> : null}
         </View>
       </ScrollView>
@@ -132,6 +158,7 @@ export function UserProfileScreen() {
   );
 }
 
+/** Estilos da tela de perfil: cabeçalho fixo, avatar circular, card de informações e área de logout. */
 const styles = StyleSheet.create({
   container: {
     flex: 1,

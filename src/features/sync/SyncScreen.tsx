@@ -22,11 +22,28 @@ import { colors } from '@/theme/colors'
 
 import type { SyncResult } from './types'
 
+/**
+ * Tela dedicada de gerenciamento de sincronização do aplicativo.
+ *
+ * Como funciona na prática:
+ * 1. Exibe o resumo da última sincronização, o status de conexão (Wi-Fi/offline),
+ *    a contagem ou progresso de itens pendentes e eventuais itens recusados pela API.
+ * 2. Permite escolher uma expedição específica (via modal) e sincronizar apenas ela,
+ *    ou executar ações separadas: só enviar pendências, só baixar expedições, importar
+ *    famílias taxonômicas ou sincronizar tudo pelo botão fixo no rodapé.
+ * 3. Conecta-se a `useOffline`, `useSync`, `useTaxonomia`, `useHomeExpeditions` e `useConexao`.
+ */
+
+/** Identificador de qual botão/ação está em execução para travar cliques duplicados e mostrar spinner. */
 type Action = 'current' | 'enviar' | 'baixar' | 'taxonomy' | 'all'
 
+/** Estrutura resumida para listar na tela cada item que falhou na última sincronização. */
 interface ItemComErro {
+  /** Identificador local do item na fila (`local_id`). */
   id: string
+  /** Rótulo legível do item (ex.: nome da coleta, diário, lembrete ou arquivo de mídia). */
   titulo: string
+  /** Motivo do erro devolvido pela API ou pela validação local. */
   erro: string
 }
 
@@ -54,9 +71,13 @@ function itensComErro(pendencias: Pendencias | null): ItemComErro[] {
   ]
 }
 
+/**
+ * Tela modal/stack de sincronização manual de dados, expedições e taxonomia.
+ */
 export function SyncScreen() {
   const { toast } = useFeedback()
 
+  /** Exibe um toast de sucesso ou erro conforme o `SyncResult` devolvido pela operação. */
   function mostrarResultado(titulo: string, resultado: SyncResult, sucesso: string) {
     toast(resultado.success
       ? { tipo: 'sucesso', titulo, mensagem: sucesso }
@@ -71,10 +92,14 @@ export function SyncScreen() {
   const { sincronizar, baixar, pendencias, pendentes } = useOffline()
   const taxonomia = useTaxonomia()
   const { wifi, online } = useConexao()
+  // Qual ação está rodando no momento (null quando ocioso)
   const [busy, setBusy] = useState<Action | null>(null)
+  // ID da expedição selecionada manualmente pelo usuário no modal
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  // Controla a abertura do modal de escolha de expedição
   const [pickerOpen, setPickerOpen] = useState(false)
 
+  // Agrupa expedições não vazias por fase para exibir no modal seletor
   const secoes = useMemo(() => [
     { titulo: 'Em andamento', itens: active },
     { titulo: 'Planejadas', itens: future },
@@ -88,8 +113,10 @@ export function SyncScreen() {
       : undefined
     return escolhida ?? active[0] ?? future[0]
   }, [selectedId, active, future, history])
+  // Lista memorizada de itens com erro para evitar reprocessar pendências a cada render
   const erros = useMemo(() => itensComErro(pendencias), [pendencias])
 
+  /** Executa uma das ações de sincronização garantindo bloqueio de UI enquanto `busy` estiver ativo. */
   async function run(action: Action) {
     setBusy(action)
     try {
@@ -121,15 +148,18 @@ export function SyncScreen() {
     }
   }
 
+  /** Abre o modal inferior para o usuário trocar a expedição alvo. */
   function handleChooseExpedition() {
     setPickerOpen(true)
   }
 
+  /** Seleciona uma expedição no modal e fecha a lista. */
   function handleSelectExpedition(id: string) {
     setSelectedId(id)
     setPickerOpen(false)
   }
 
+  /** Define o texto exibido no cartão da expedição atual conforme o estado de carregamento/erro. */
   function currentTitle() {
     if (current) return current.name
     if (loading) return 'Carregando...'
@@ -137,12 +167,14 @@ export function SyncScreen() {
     return 'Nenhuma expedição ativa esta semana'
   }
 
+  // Enquanto alguma ação estiver rodando, todos os botões ficam desabilitados
   const disabled = busy !== null
   // Enviar exige Wi-Fi; importar taxonomia (API → app) funciona em qualquer rede
   const envioBloqueado = disabled || !wifi
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
+      {/* Cabeçalho com botão de fechar e nome do usuário logado */}
       <View style={styles.header}>
         <Pressable onPress={() => navigation.goBack()} hitSlop={10}>
           <X size={24} color={colors.textPrimary} />
@@ -159,12 +191,14 @@ export function SyncScreen() {
         </Text>
         <Text style={styles.lastSyncInfo}>Última sincronização: {lastSyncFormatted}</Text>
 
+        {/* Indicador de conexão Wi-Fi exigida para envios ao servidor */}
         <View style={styles.statusRow}>
           {wifi ? <Wifi size={16} color={colors.accent} /> : <WifiOff size={16} color={colors.danger} />}
           <Text style={[styles.statusText, !wifi && styles.statusTextAlerta]}>
             {wifi ? 'Conectado ao Wi-Fi' : 'Sem Wi-Fi: conecte-se para sincronizar'}
           </Text>
         </View>
+        {/* Mostra progresso em tempo real durante o envio ou o total de itens na fila */}
         <Text style={styles.pendentesText}>
           {progressoTexto
             ?? (pendentes === 0
@@ -172,6 +206,7 @@ export function SyncScreen() {
               : `${pendentes} item(ns) aguardando envio.`)}
         </Text>
 
+        {/* Quadro de erros exibido apenas quando a API recusou algum item anteriormente */}
         {erros.length > 0 ? (
           <View style={styles.errorBox}>
             <View style={styles.statusRow}>
@@ -188,6 +223,7 @@ export function SyncScreen() {
           </View>
         ) : null}
 
+        {/* Seção de sincronização focada em uma expedição escolhida */}
         <Text style={styles.sectionLabel}>Expedição a sincronizar</Text>
         <Pressable style={styles.currentCard} onPress={handleChooseExpedition} disabled={disabled}>
           <View style={styles.currentInfo}>
@@ -214,6 +250,7 @@ export function SyncScreen() {
           <Text style={styles.primaryButtonText}>Sincronizar expedição</Text>
         </Pressable>
 
+        {/* Seção de ações granulares: apenas enviar, apenas baixar ou atualizar taxonomia */}
         <Text style={styles.sectionLabel}>Só enviar ou só baixar</Text>
         <Pressable
           style={[styles.secondaryButton, styles.secondaryButtonSpaced, (envioBloqueado || pendentes === 0) && styles.buttonDisabled]}
@@ -260,6 +297,7 @@ export function SyncScreen() {
         </Text>
       </ScrollView>
 
+      {/* Rodapé fixo com o botão principal de sincronização completa */}
       <View style={[styles.footer, { paddingBottom: insets.bottom + 16 }]}>
         <Pressable
           style={[styles.primaryButton, styles.footerButton, envioBloqueado && styles.buttonDisabled]}
@@ -275,6 +313,7 @@ export function SyncScreen() {
         </Pressable>
       </View>
 
+      {/* Modal bottom-sheet para escolher qual expedição sincronizar individualmente */}
       <Modal
         visible={pickerOpen}
         transparent
@@ -282,6 +321,7 @@ export function SyncScreen() {
         onRequestClose={() => setPickerOpen(false)}
       >
         <Pressable style={styles.modalOverlay} onPress={() => setPickerOpen(false)}>
+          {/* `onPress` vazio impede que toques dentro da folha fechem o modal por propagação */}
           <Pressable style={[styles.modalSheet, { paddingBottom: insets.bottom + 16 }]} onPress={() => {}}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Escolha a expedição</Text>
@@ -324,8 +364,11 @@ export function SyncScreen() {
   )
 }
 
+// Estilos da tela de sincronização, cartões, botões de ação e modal seletor
 const styles = StyleSheet.create({
+  /** Contêiner raiz em tela cheia usando a cor de fundo do tema. */
   container: { flex: 1, backgroundColor: colors.background },
+  /** Barra superior com botão de fechar à esquerda e nome do usuário à direita. */
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -358,10 +401,12 @@ const styles = StyleSheet.create({
     marginBottom: 24,
     fontWeight: '500',
   },
+  /** Linha de ícone + texto para status de Wi-Fi ou cabeçalho de erros. */
   statusRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   statusText: { color: colors.textSecondary, fontSize: 13 },
   statusTextAlerta: { color: colors.danger },
   pendentesText: { color: colors.textPrimary, fontSize: 14, marginTop: 8, marginBottom: 20 },
+  /** Caixa destacada com borda vermelha listando itens recusados pela API. */
   errorBox: {
     borderWidth: 1,
     borderColor: colors.danger,
@@ -375,6 +420,7 @@ const styles = StyleSheet.create({
   errorItemText: { color: colors.textSecondary, fontSize: 12, marginTop: 2 },
   errorHint: { color: colors.textSecondary, fontSize: 12, marginTop: 10 },
   sectionLabel: { color: colors.textSecondary, fontSize: 13, marginBottom: 8 },
+  /** Cartão clicável que mostra a expedição atualmente selecionada para sincronizar. */
   currentCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -388,6 +434,7 @@ const styles = StyleSheet.create({
   currentInfo: { flex: 1, marginRight: 12 },
   currentName: { color: colors.textPrimary, fontSize: 16, fontWeight: '600' },
   currentMeta: { color: colors.textSecondary, fontSize: 13, marginTop: 4 },
+  /** Botão de destaque preenchido com a cor principal (`colors.accent`). */
   primaryButton: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -400,6 +447,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   primaryButtonText: { color: colors.onAccent, fontSize: 16, fontWeight: '600' },
+  /** Botão secundário com contorno verde para ações isoladas (enviar, baixar, taxonomia). */
   secondaryButton: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -414,7 +462,9 @@ const styles = StyleSheet.create({
   secondaryButtonText: { color: colors.accent, fontSize: 16, fontWeight: '600' },
   secondaryButtonSpaced: { marginBottom: 12 },
   taxonomiaInfo: { color: colors.textSecondary, fontSize: 12, textAlign: 'center', marginTop: 8 },
+  /** Reduz opacidade para sinalizar visualmente botões bloqueados (sem Wi-Fi/offline/ocupado). */
   buttonDisabled: { opacity: 0.5 },
+  /** Barra fixa inferior contendo o botão "Sincronizar tudo". */
   footer: {
     paddingHorizontal: 20,
     paddingTop: 12,
@@ -422,11 +472,13 @@ const styles = StyleSheet.create({
     borderTopColor: colors.border,
   },
   footerButton: { marginBottom: 0 },
+  /** Fundo semitransparente atrás do modal de seleção de expedição. */
   modalOverlay: {
     flex: 1,
     justifyContent: 'flex-end',
     backgroundColor: 'rgba(0, 0, 0, 0.5)',
   },
+  /** Folha inferior arredondada que lista as expedições disponíveis no aparelho. */
   modalSheet: {
     maxHeight: '75%',
     backgroundColor: colors.background,

@@ -3,9 +3,23 @@ import { useNavigation, usePreventRemove } from '@react-navigation/native'
 
 import { useFeedback } from '@/components/feedback/FeedbackContext'
 
+/**
+ * Hook de proteção contra saída acidental de formulários com rascunho não salvo na fila.
+ *
+ * Como funciona na prática:
+ * 1. Usa `usePreventRemove` do React Navigation para interceptar o botão voltar, gesto de
+ *    retorno ou botão físico do Android quando há campos preenchidos ou anexos (`pendente`).
+ * 2. Exibe um diálogo explicando que os dados e anexos continuam salvos como rascunho no
+ *    aparelho, mas só entram na fila de envio offline depois que o usuário tocar em "Salvar".
+ * 3. Quando o formulário conclui o salvamento na `OfflineStore`, chama `sair(acao)` para
+ *    desligar o bloqueio e navegar no próximo render sem exibir o diálogo.
+ */
+
+/** Parâmetros que indicam se o formulário possui alterações ainda não enviadas para a fila offline. */
 interface OpcoesConfirmarSaida {
-  // Há algo preenchido ou anexado que ainda não foi salvo
+  /** `true` quando há algo preenchido ou anexado que ainda não foi salvo. */
   pendente: boolean
+  /** Quantidade de fotos/áudios anexados no formulário atual (adapta a mensagem do diálogo). */
   anexos: number
 }
 
@@ -27,9 +41,12 @@ export function mensagemSaida(anexos: number): string {
 export function useConfirmarSaida({ pendente, anexos }: OpcoesConfirmarSaida) {
   const navigation = useNavigation()
   const { dialogo } = useFeedback()
+  // Quando `true`, desativa `usePreventRemove` para permitir sair programaticamente após salvar
   const [liberado, setLiberado] = useState(false)
+  // Guarda a função de navegação que será disparada assim que `liberado` atualizar o bloqueio
   const depoisDeLiberar = useRef<(() => void) | null>(null)
 
+  // Intercepta tentativas de sair da tela enquanto houver alterações não salvas e o bloqueio estiver ativo
   usePreventRemove(pendente && !liberado, ({ data }) => {
     dialogo({
       titulo: 'Sair sem salvar?',
@@ -49,6 +66,7 @@ export function useConfirmarSaida({ pendente, anexos }: OpcoesConfirmarSaida) {
     acao()
   }, [liberado])
 
+  /** Libera o bloqueio de saída e executa `acao` no ciclo seguinte (usado após salvar com sucesso). */
   const sair = useCallback((acao: () => void) => {
     depoisDeLiberar.current = acao
     setLiberado(true)

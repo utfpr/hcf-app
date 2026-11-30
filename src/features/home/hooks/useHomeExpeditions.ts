@@ -7,15 +7,35 @@ import { useQuery } from '@/hooks/query/useQuery';
 
 import { HomeExpeditions, splitExpeditions, toApiDate } from '../mapExpeditions';
 
+/**
+ * Hook de dados da tela inicial (`HomeScreen`) e da tela de sincronização (`SyncScreen`).
+ *
+ * Como funciona na prática:
+ * 1. Lê do armazenamento offline (`store`) as expedições em cache e a fila de pendências locais.
+ * 2. Filtra apenas as expedições das quais o usuário logado participa (`cache.minhas`).
+ * 3. Usa `splitExpeditions` + `statusDaExpedicao` para separar em `active`, `future` e `history`
+ *    com seus respectivos indicadores de sincronização offline.
+ * 4. Reage ao retorno do app do segundo plano (`AppState`) e fornece `refresh()` para pull-to-refresh.
+ */
+
+// Objeto constante usado antes dos dados carregarem para evitar recriar arrays vazios a cada render
 const EMPTY: HomeExpeditions = { active: [], future: [], history: [] };
 
-/** Expedições em que o usuário logado participa (salvas no aparelho), separadas em ativas, futuras e histórico */
+/**
+ * Hook que fornece as expedições em que o usuário logado participa (salvas no aparelho),
+ * já separadas em `active`, `future` e `history`, com suporte a pull-to-refresh e estado offline.
+ *
+ * Também é reutilizado pela tela de sincronização (`SyncScreen`).
+ */
 export function useHomeExpeditions() {
   const { store, baixar, baixando } = useOffline();
+  // Guarda eventual erro da tentativa de download (`baixar`) para exibir quando não há dados locais
   const [erroBaixa, setErroBaixa] = useState<Error | undefined>();
 
+  // Lê em paralelo o cache de expedições e a fila de pendências offline do usuário atual
   const fetcher = useCallback(async () => {
     const [cache, pendencias] = await Promise.all([store.lerExpedicoes(), store.pendencias()]);
+    // `cache.itens` pode conter todas as expedições do sistema; filtramos apenas as do usuário
     const minhas = new Set(cache.minhas);
     return {
       itens: cache.itens.filter(item => minhas.has(item.id)),
@@ -23,6 +43,7 @@ export function useHomeExpeditions() {
     };
   }, [store]);
 
+  // A chave inclui `store.usuarioId` para não misturar o cache em memória ao trocar de usuário
   const query = useQuery(fetcher, ['home-expeditions', store.usuarioId]);
   const { refresh: reler } = query;
 
@@ -30,6 +51,7 @@ export function useHomeExpeditions() {
   // que terminou ontem passa para o histórico mesmo que os dados sejam os mesmos
   const today = toApiDate(new Date());
 
+  // Agrupa e ordena as expedições, anexando o status de sincronização (pendente/erro/sincronizado)
   const expeditions = useMemo(() => {
     if (!query.data) return EMPTY;
     const { itens, pendencias } = query.data;
@@ -47,6 +69,7 @@ export function useHomeExpeditions() {
     try {
       const resultado = await baixar();
       setErroBaixa(resultado.success || !resultado.message ? undefined : new Error(resultado.message));
+      // Se a baixa falhou (ex.: offline), força a releitura do armazenamento local
       if (!resultado.success) await reler();
     } finally {
       setPuxando(false);
@@ -61,16 +84,20 @@ export function useHomeExpeditions() {
     return () => subscription.remove();
   }, [reler]);
 
+  // Indica se nenhuma das três seções possui expedições no cache local
   const vazio = expeditions.active.length === 0
     && expeditions.future.length === 0
     && expeditions.history.length === 0;
 
   return {
     ...expeditions,
+    // `loading` representa carregamento inicial (sem nada na tela ainda)
     loading: query.loading || (baixando && vazio),
+    // `refreshing` representa atualização com conteúdo já visível (spinner no topo da lista)
     refreshing: puxando || (baixando && !vazio),
     // Sem nada no aparelho, o erro da baixa explica a tela vazia
     error: vazio ? erroBaixa ?? query.error : query.error,
+    /** Dispara atualização manual da lista (baixa da API se online ou relê cache local). */
     refresh,
   };
 }

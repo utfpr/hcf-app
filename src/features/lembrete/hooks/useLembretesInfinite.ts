@@ -7,17 +7,36 @@ import { useQuery } from '@/hooks/query/useQuery'
 import type { FiltrosLembrete } from '../types'
 import { filtrarLembretes } from './useLembretes'
 
+/**
+ * Hook de listagem com "scroll infinito" local para a tela de lembretes
+ * (`LembreteListScreen`) e abas de expedição.
+ *
+ * Como funciona na prática:
+ * - Todos os lembretes salvos no aparelho (mais os pendentes de envio) já estão
+ *   em memória após a leitura do `store` e mesclagem via `mesclarLembretes`.
+ * - Para manter a UI fluida em listas grandes, o scroll infinito vai fatiando
+ *   e exibindo os itens de `LIMITE` em `LIMITE` (10 por vez) sem novas requisições.
+ * - No pull-to-refresh (`refresh`), tenta baixar atualizações da API com `baixar()`;
+ *   se estiver sem conexão ou falhar, relê apenas os dados locais do aparelho.
+ */
+
+// Quantidade de itens revelada inicialmente e a cada chamada de `loadMore`
 const LIMITE = 10
 
-// Todos os lembretes salvos no aparelho (mais os pendentes de envio). A lista já está
-// toda em memória: o "scroll infinito" só vai mostrando de LIMITE em LIMITE,
-// como a lista de expedições.
+/**
+ * Fornece a fatia visível de lembretes filtrados, controles de carregamento
+ * incremental (`loadMore`, `hasMore`) e atualização manual (`refresh`, `refreshing`).
+ */
 export function useLembretesInfinite(filtros: Omit<FiltrosLembrete, 'limite' | 'pagina'> = {}) {
   const { store, baixar } = useOffline()
+  // Quantos itens da lista filtrada estão visíveis no momento
   const [visiveis, setVisiveis] = useState(LIMITE)
+  // Controla o spinner do pull-to-refresh separadamente do loading inicial do cache
   const [puxando, setPuxando] = useState(false)
+  // Serializa os filtros para estabilizar dependências de `useMemo` e `useEffect`
   const filtersKey = JSON.stringify(filtros)
 
+  // Carrega todos os lembretes persistidos no aparelho já mesclados com as pendências offline
   const fetcher = useCallback(
     async () => mesclarLembretes(await store.lerLembretes(), await store.pendencias()),
     [store],
@@ -26,6 +45,7 @@ export function useLembretesInfinite(filtros: Omit<FiltrosLembrete, 'limite' | '
   // Prefixo 'lembretes': o useCriarLembrete revalida tudo o que começa assim
   const query = useQuery(fetcher, ['lembretes', 'infinite', store.usuarioId])
 
+  // Aplica filtros e ordenação em memória sem precisar refazer a leitura do disco
   const todos = useMemo(
     () => filtrarLembretes(query.data ?? [], JSON.parse(filtersKey) as FiltrosLembrete),
     [query.data, filtersKey],
@@ -36,9 +56,11 @@ export function useLembretesInfinite(filtros: Omit<FiltrosLembrete, 'limite' | '
     setVisiveis(LIMITE)
   }, [filtersKey])
 
+  // Recorta apenas os `visiveis` primeiros itens para renderização na FlatList
   const itens = useMemo(() => todos.slice(0, visiveis), [todos, visiveis])
   const hasMore = visiveis < todos.length
 
+  // Revela mais `LIMITE` itens ao atingir o fim do scroll, se ainda houver restantes
   const loadMore = useCallback(() => {
     if (hasMore) setVisiveis(atual => atual + LIMITE)
   }, [hasMore])
@@ -50,6 +72,7 @@ export function useLembretesInfinite(filtros: Omit<FiltrosLembrete, 'limite' | '
     setPuxando(true)
     try {
       const resultado = await baixar()
+      // Quando `baixar()` falha (ex.: offline), força releitura do store local
       if (!resultado.success) await reler()
       setVisiveis(LIMITE)
     } finally {

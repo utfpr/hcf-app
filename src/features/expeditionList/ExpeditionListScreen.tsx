@@ -25,9 +25,21 @@ import { ExpeditionCard } from '../home/components/ExpeditionCard'
 import { toApiDate, toExpedition } from '../home/mapExpeditions'
 import { NavigationMenu } from '../navigation/NavigationMenu'
 
+/**
+ * Tela principal de listagem de expedições (`ExpeditionList`).
+ *
+ * Como funciona na prática:
+ * - Consome o hook `useExpeditionsInfinite`, que lê as expedições salvas no aparelho,
+ *   aplica busca por nome/cidade e filtro de status, e libera os itens aos poucos no scroll.
+ * - Exibe o banner offline, a barra de busca, os chips de status e uma grade de 2 colunas
+ *   com `ExpeditionCard`, além do menu lateral `NavigationMenu`.
+ */
+
+/** Tipo auxiliar para navegação tipada a partir da rota `ExpeditionList`. */
 type ExpeditionListNavigationProp = NativeStackNavigationProp<RootStackParamList, 'ExpeditionList'>
 
 // paddingVertical (12 + 12) + ícone do menu (24)
+/** Altura total do cabeçalho usada para posicionar o `NavigationMenu` logo abaixo dele. */
 const HEADER_HEIGHT = 48
 
 /** Valor do filtro de status: 'todas' desliga o filtro */
@@ -52,15 +64,20 @@ const OPCOES_STATUS: ReadonlyArray<OpcaoFiltro<FiltroStatus>> = [
 export function ExpeditionListScreen() {
   const navigation = useNavigation<ExpeditionListNavigationProp>()
   const { user } = useAuth()
+  // Controla a abertura/fechamento do menu lateral de navegação
   const [isMenuOpen, setIsMenuOpen] = useState(false)
 
+  // Estados locais dos filtros da tela
   const [busca, setBusca] = useState('')
   const [status, setStatus] = useState<FiltroStatus>('todas')
+  // Indica se há algum filtro ativo para ajustar a mensagem de lista vazia
   const filtrando = busca.trim() !== '' || status !== 'todas'
+  // Hook responsável pela listagem offline filtrada, paginação incremental e sincronização
   const { itens, error, loading, loadingMore, loadMore, refresh, syncStatusDe } = useExpeditionsInfinite({
     busca,
     status: status === 'todas' ? null : status,
   })
+  // Data atual no formato da API para calcular o status de cada card
   const today = toApiDate(new Date())
 
   /**
@@ -108,8 +125,10 @@ export function ExpeditionListScreen() {
         numColumns={2}
         columnWrapperStyle={styles.row}
         ListHeaderComponent={<Text style={styles.title}>Expedições</Text>}
+        // Integração com "puxar para atualizar" (pull-to-refresh)
         refreshing={loading}
         onRefresh={refresh}
+        // Dispara `loadMore` quando o scroll se aproxima da metade final da lista
         onEndReached={loadMore}
         onEndReachedThreshold={0.5}
         renderItem={({ item }) => (
@@ -128,6 +147,7 @@ export function ExpeditionListScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
+      {/* Cabeçalho com botão de menu e nome do usuário logado */}
       <View style={styles.header}>
         <TouchableOpacity hitSlop={12} onPress={() => setIsMenuOpen(open => !open)}>
           <Menu size={24} color={colors.textPrimary} />
@@ -135,8 +155,10 @@ export function ExpeditionListScreen() {
         <Text style={styles.userName} numberOfLines={1}>{user?.nome}</Text>
       </View>
 
+      {/* Aviso discreto exibido automaticamente quando o aparelho está sem internet */}
       <OfflineBanner />
 
+      {/* Área fixa de busca textual e chips de status acima da lista */}
       <View style={styles.filtros}>
         <CampoBusca value={busca} onChangeText={setBusca} placeholder="Buscar por nome ou cidade" />
         <FiltroChips opcoes={OPCOES_STATUS} selecionado={status} onSelecionar={setStatus} />
@@ -144,6 +166,7 @@ export function ExpeditionListScreen() {
 
       {renderContent()}
 
+      {/* Menu suspenso de navegação global */}
       <NavigationMenu
         visible={isMenuOpen}
         onClose={() => setIsMenuOpen(false)}
@@ -154,11 +177,14 @@ export function ExpeditionListScreen() {
   )
 }
 
+/** Estilos visuais da tela de listagem em grade de 2 colunas. */
 const styles = StyleSheet.create({
+  /** Container raiz respeitando áreas seguras do dispositivo. */
   safeArea: {
     flex: 1,
     backgroundColor: colors.background,
   },
+  /** Barra superior com ícone do menu à esquerda e nome do usuário à direita. */
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -172,11 +198,13 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     fontSize: 14,
   },
+  /** Bloco dos filtros (busca e chips) acima da FlatList. */
   filtros: {
     gap: 8,
     paddingHorizontal: 16,
     paddingBottom: 8,
   },
+  /** Espaçamento interno da lista rolável com folga inferior. */
   content: {
     paddingHorizontal: 16,
     paddingBottom: 100,
@@ -188,10 +216,12 @@ const styles = StyleSheet.create({
     marginTop: 8,
     marginBottom: 16,
   },
+  /** Alinhamento entre os dois cards de cada linha da grade. */
   row: {
     justifyContent: 'space-between',
     marginBottom: 12,
   },
+  /** Centralização dos estados de carregamento, erro e lista vazia. */
   centerContainer: {
     flex: 1,
     justifyContent: 'center',

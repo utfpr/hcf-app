@@ -10,30 +10,56 @@ import { AudioPlayer } from './AudioPlayer'
 import { SeloNaFila } from '@/features/sync/components/SeloNaFila'
 import { SyncStatusIndicator } from '@/features/sync/components/SyncStatusIndicator'
 
+/**
+ * Card que apresenta um registro de campo (`COLETA` ou `DIARIO`) na aba Registros
+ * da `ExpeditionDetailScreen`.
+ *
+ * Como funciona na prática:
+ * - Mostra o selo do tipo (`Coleta` com número ou `Diário`) e o indicador de sincronização.
+ * - Exibe dados botânicos (nome científico e família, quando coleta) e observações.
+ * - Separa as evidências por formato: miniaturas clicáveis para imagens, `AudioPlayer`
+ *   embutido para áudios e linhas clicáveis para vídeos/outros arquivos.
+ * - Disponibiliza o botão "Adicionar evidência" (desabilitado quando o usuário não tem permissão)
+ *   e o rodapé com data/hora de captura e coordenadas GPS.
+ */
+
+/** Formata o timestamp ISO de captura para data e hora (`dd/mm/aaaa hh:mm`). */
 function formatDateTime(iso: string): string {
   const date = new Date(iso)
   return `${date.toLocaleDateString('pt-BR')} ${date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
 }
 
 // Ainda no aparelho: sobe no próximo "Sincronizar"
+/** Identifica evidências recém-anexadas offline que ainda aguardam envio ao servidor. */
 const naFila = (evidencia: Evidencia) => evidencia.syncStatus === 'pending'
 
+/** Escolhe o ícone de vídeo ou arquivo genérico para evidências listadas em linha. */
 function EvidenciaIcon({ evidencia }: { evidencia: Evidencia }) {
   const tipo = tipoEvidencia(evidencia)
   if (tipo === 'video') return <Video size={14} color={colors.textSecondary} />
   return <FileText size={14} color={colors.textSecondary} />
 }
 
+/** Propriedades esperadas pelo componente `RegistroCard`. */
 interface RegistroCardProps {
+  /** Dados completos do registro (coleta/diário) e suas evidências anexadas. */
   registro: RegistroExpedicao
+  /** Abre o visualizador em tela cheia para uma imagem, vídeo ou documento. */
   onOpenEvidencia: (evidencia: Evidencia) => void
+  /** Abre o modal para anexar novas mídias a este registro. */
   onAddEvidencia: (registro: RegistroExpedicao) => void
+  /** ID da evidência de áudio que está tocando no momento (ou `null`). */
   audioAtivoId: number | null
+  /** Informa ao componente pai qual áudio passou a estar ativo. */
   onActivateAudio: (evidenciaId: number) => void
   // Falso para o expedicionário fora da equipe: o botão fica desabilitado
+  /** Controla se o botão de adicionar evidência fica habilitado para o usuário atual. */
   podeAdicionarEvidencia?: boolean
 }
 
+/**
+ * Renderiza o cartão completo de um registro de coleta ou diário de expedição.
+ */
 export function RegistroCard({
   registro,
   onOpenEvidencia,
@@ -43,12 +69,14 @@ export function RegistroCard({
   podeAdicionarEvidencia = true,
 }: RegistroCardProps) {
   const isColeta = registro.tipo === 'COLETA'
+  // Agrupa as evidências por categoria visual para renderizar cada tipo adequadamente
   const imagens = registro.evidencias.filter(e => tipoEvidencia(e) === 'imagem')
   const audios = registro.evidencias.filter(e => tipoEvidencia(e) === 'audio')
   const outros = registro.evidencias.filter(e => !['imagem', 'audio'].includes(tipoEvidencia(e)))
 
   return (
     <View style={styles.card}>
+      {/* Linha superior: badge do tipo de registro + status de sincronização */}
       <View style={styles.header}>
         <View style={[styles.tipoBadge, !isColeta && styles.tipoBadgeDiary]}>
           {isColeta
@@ -66,6 +94,7 @@ export function RegistroCard({
         />
       </View>
 
+      {/* Identificação botânica exibida apenas em registros do tipo COLETA */}
       {isColeta && registro.coleta ? (
         <View style={styles.coleta}>
           {registro.coleta.nome_cientifico ? (
@@ -77,10 +106,12 @@ export function RegistroCard({
         </View>
       ) : null}
 
+      {/* Texto livre de observações de campo */}
       {registro.observacoes ? (
         <Text style={styles.observacoes}>{registro.observacoes}</Text>
       ) : null}
 
+      {/* Grade de miniaturas das fotos; `client_uuid` evita perda de chave após sincronizar */}
       {imagens.length > 0 ? (
         <View style={styles.imagens}>
           {imagens.map(imagem => (
@@ -92,6 +123,7 @@ export function RegistroCard({
         </View>
       ) : null}
 
+      {/* Players de áudio integrados diretamente no card */}
       {audios.map(audio => (
         <View key={audio.client_uuid ?? audio.id}>
           <AudioPlayer
@@ -103,6 +135,7 @@ export function RegistroCard({
         </View>
       ))}
 
+      {/* Vídeos e demais arquivos abertos via visualizador em tela cheia */}
       {outros.map(evidencia => (
         <TouchableOpacity
           key={evidencia.client_uuid ?? evidencia.id}
@@ -117,6 +150,7 @@ export function RegistroCard({
         </TouchableOpacity>
       ))}
 
+      {/* Ação para anexar mais mídias diretamente a este registro */}
       <TouchableOpacity
         style={[styles.addEvidencia, !podeAdicionarEvidencia && styles.addEvidenciaDisabled]}
         onPress={() => onAddEvidencia(registro)}
@@ -127,6 +161,7 @@ export function RegistroCard({
         <Text style={styles.addEvidenciaText}>Adicionar evidência</Text>
       </TouchableOpacity>
 
+      {/* Rodapé com data/hora da captura e coordenadas geográficas (quando disponíveis) */}
       <View style={styles.footer}>
         <View style={styles.metaItem}>
           <Clock size={12} color={colors.textSecondary} />
@@ -145,6 +180,7 @@ export function RegistroCard({
   )
 }
 
+/** Estilos visuais do card de registro e suas seções de mídia e metadados. */
 const styles = StyleSheet.create({
   card: {
     backgroundColor: colors.cardBackground,
@@ -220,6 +256,7 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
   },
+  /** Posiciona o selo "na fila" sobre o canto inferior esquerdo da miniatura. */
   seloImagem: { position: 'absolute', bottom: 4, left: 4 },
   seloAudio: { marginTop: -4, marginBottom: 8 },
   imagem: {

@@ -5,7 +5,19 @@ import { SWRConfig } from 'swr'
 import type { FiltrosLembrete, Lembrete } from '../types'
 import { useLembretesInfinite } from './useLembretesInfinite'
 
-// 25 lembretes, um por dia a partir de 01/11/2026
+/**
+ * Testes de integração do hook `useLembretesInfinite`.
+ *
+ * Como o ambiente é simulado:
+ * - Usa `react-test-renderer` com um componente wrapper `<Teste>` para executar o
+ *   hook em um ciclo de vida React real.
+ * - Envolve com `<SWRConfig>` usando um `Map` isolado por renderização para que
+ *   o cache de um teste não interfira no outro.
+ * - Mocka `@/features/offline/OfflineContext` com `mockStore` contendo 25
+ *   lembretes sintéticos e nenhuma pendência.
+ */
+
+// Fixture com 25 lembretes sequenciais, um por dia a partir de 01/11/2026
 const mockLembretes: Lembrete[] = Array.from({ length: 25 }, (_, i) => ({
   id: i + 1,
   data_coleta: `2026-11-${String(i + 1).padStart(2, '0')}`,
@@ -16,18 +28,24 @@ const mockLembretes: Lembrete[] = Array.from({ length: 25 }, (_, i) => ({
   updated_by: 14,
 } as Lembrete))
 
+// Store offline simulado retornando os 25 lembretes e lista de pendências vazia
 const mockStore = {
   usuarioId: 14,
   lerLembretes: jest.fn(async () => mockLembretes),
   pendencias: jest.fn(async () => ({ proximo_seq: 1, eventos: [], midias: [], lembretes: [] })),
 }
 
+// Substitui o contexto offline real pelo mockStore durante toda a suíte
 jest.mock('@/features/offline/OfflineContext', () => ({
   useOffline: () => ({ store: mockStore, baixar: jest.fn(async () => ({ success: true })) }),
 }))
 
 type Estado = ReturnType<typeof useLembretesInfinite>
 
+/**
+ * Monta o hook dentro de um provedor SWR isolado e devolve uma referência
+ * mutável para o retorno atual (`estado.atual`) + helper para trocar filtros.
+ */
 function renderizar(filtros: FiltrosLembrete) {
   const estado: { atual?: Estado } = {}
   function Teste({ f }: { f: FiltrosLembrete }) {
@@ -50,11 +68,13 @@ function renderizar(filtros: FiltrosLembrete) {
   }
 }
 
+/** Aguarda a resolução da Promise assíncrona do fetcher dentro de `act`. */
 async function esperarCarregar() {
   await ReactTestRenderer.act(async () => {})
 }
 
 describe('useLembretesInfinite', () => {
+  // Cenário 1: paginação incremental local (10 -> 20 -> 25) até esgotar `hasMore`
   it('mostra de 10 em 10 até acabar', async () => {
     const { estado } = renderizar({ order: 'data_coleta:asc' })
     await esperarCarregar()
@@ -71,6 +91,7 @@ describe('useLembretesInfinite', () => {
     expect(estado.atual!.hasMore).toBe(false)
   })
 
+  // Cenário 2: após carregar mais itens, alterar filtros deve resetar o corte para os 10 primeiros do novo filtro
   it('aplica filtro e ordem, e volta para o começo quando o filtro muda', async () => {
     const { estado, trocarFiltros } = renderizar({ order: 'data_coleta:asc' })
     await esperarCarregar()
