@@ -25,27 +25,16 @@ import { ExpeditionCard } from '../home/components/ExpeditionCard'
 import { toApiDate, toExpedition } from '../home/mapExpeditions'
 import { NavigationMenu } from '../navigation/NavigationMenu'
 
-/**
- * Tela principal de listagem de expedições (`ExpeditionList`).
- *
- * Como funciona na prática:
- * - Consome o hook `useExpeditionsInfinite`, que lê as expedições salvas no aparelho,
- *   aplica busca por nome/cidade e filtro de status, e libera os itens aos poucos no scroll.
- * - Exibe o banner offline, a barra de busca, os chips de status e uma grade de 2 colunas
- *   com `ExpeditionCard`, além do menu lateral `NavigationMenu`.
- */
-
-/** Tipo auxiliar para navegação tipada a partir da rota `ExpeditionList`. */
 type ExpeditionListNavigationProp = NativeStackNavigationProp<RootStackParamList, 'ExpeditionList'>
 
+// Altura do cabeçalho, repassada ao NavigationMenu para o menu abrir logo abaixo dele
 // paddingVertical (12 + 12) + ícone do menu (24)
-/** Altura total do cabeçalho usada para posicionar o `NavigationMenu` logo abaixo dele. */
 const HEADER_HEIGHT = 48
 
-/** Valor do filtro de status: 'todas' desliga o filtro */
+// Filtro por situação da expedição: todas ou uma situação específica
 type FiltroStatus = 'todas' | ExpeditionStatus
 
-/** Chips de filtro mostrados abaixo do campo de busca */
+// Chips exibidos abaixo do campo de busca
 const OPCOES_STATUS: ReadonlyArray<OpcaoFiltro<FiltroStatus>> = [
   { valor: 'todas', rotulo: 'Todas' },
   { valor: 'Em andamento', rotulo: 'Em andamento' },
@@ -54,40 +43,38 @@ const OPCOES_STATUS: ReadonlyArray<OpcaoFiltro<FiltroStatus>> = [
 ]
 
 /**
- * Tela de listagem de expedições (rota 'ExpeditionList').
+ * Tela com a lista de expedições (rota `ExpeditionList`).
  *
- * Mostra as expedições salvas no aparelho em uma grade de 2 colunas, com busca
- * por nome/cidade, filtro por status, scroll infinito (10 em 10) e "puxar para
- * atualizar". Tocar em um card abre a tela de detalhe da expedição.
- * O botão de menu no cabeçalho abre o NavigationMenu.
+ * Tem o cabeçalho com o menu de navegação e o nome do usuário, o aviso de modo offline,
+ * a busca e o filtro por situação, e as expedições em grade de duas colunas, com scroll
+ * infinito (carrega mais páginas ao chegar perto do fim) e pull-to-refresh.
+ * Tocar em um card abre a tela `ExpeditionDetail` daquela expedição.
  */
 export function ExpeditionListScreen() {
   const navigation = useNavigation<ExpeditionListNavigationProp>()
   const { user } = useAuth()
-  // Controla a abertura/fechamento do menu lateral de navegação
+  // Menu de navegação, aberto pelo ícone no cabeçalho
   const [isMenuOpen, setIsMenuOpen] = useState(false)
 
-  // Estados locais dos filtros da tela
+  // Texto da busca e filtro por situação
   const [busca, setBusca] = useState('')
   const [status, setStatus] = useState<FiltroStatus>('todas')
-  // Indica se há algum filtro ativo para ajustar a mensagem de lista vazia
+  // Há algum filtro ativo? Só serve para escolher a mensagem de lista vazia
   const filtrando = busca.trim() !== '' || status !== 'todas'
-  // Hook responsável pela listagem offline filtrada, paginação incremental e sincronização
+  // A busca e a situação vão como parâmetros do hook ('todas' vira null = sem filtro de situação).
+  // `loadMore` carrega a próxima página; `loadingMore` indica que ela está carregando;
+  // `syncStatusDe(id)` informa a situação de sincronização de cada expedição (mostrada no card)
   const { itens, error, loading, loadingMore, loadMore, refresh, syncStatusDe } = useExpeditionsInfinite({
     busca,
     status: status === 'todas' ? null : status,
   })
-  // Data atual no formato da API para calcular o status de cada card
+  // Data de hoje no formato da API, passada a toExpedition ao montar cada card
   const today = toApiDate(new Date())
 
-  /**
-   * Decide o conteúdo do meio da tela conforme o estado dos dados:
-   * - carregando sem itens: spinner;
-   * - erro sem itens: mensagem + botão "Tentar Novamente" (chama refresh);
-   * - lista vazia: mensagem (diferente quando há busca/filtro ativo);
-   * - caso contrário: a FlatList com os cards e o rodapé do scroll infinito.
-   */
+  // Escolhe o que mostrar abaixo dos filtros, na ordem:
+  // carregando pela primeira vez, erro sem nada para mostrar, lista vazia ou a lista de expedições
   function renderContent() {
+    // Primeira carga: ainda não há itens
     if (loading && itens.length === 0) {
       return (
         <View style={styles.centerContainer}>
@@ -96,6 +83,7 @@ export function ExpeditionListScreen() {
       )
     }
 
+    // Erro e nada para mostrar: oferece tentar de novo
     if (error && itens.length === 0) {
       return (
         <View style={styles.centerContainer}>
@@ -107,6 +95,7 @@ export function ExpeditionListScreen() {
       )
     }
 
+    // Carregou e não veio nada (a mensagem muda se há filtro ativo)
     if (!loading && itens.length === 0) {
       return (
         <View style={styles.centerContainer}>
@@ -122,15 +111,17 @@ export function ExpeditionListScreen() {
         data={itens}
         keyExtractor={item => String(item.id)}
         contentContainerStyle={styles.content}
+        // Grade de duas colunas
         numColumns={2}
         columnWrapperStyle={styles.row}
         ListHeaderComponent={<Text style={styles.title}>Expedições</Text>}
-        // Integração com "puxar para atualizar" (pull-to-refresh)
+        // Pull-to-refresh
         refreshing={loading}
         onRefresh={refresh}
-        // Dispara `loadMore` quando o scroll se aproxima da metade final da lista
+        // Scroll infinito: pede a próxima página quando o fim da lista está a menos de meia tela
         onEndReached={loadMore}
         onEndReachedThreshold={0.5}
+        // Converte o item da API para o formato do card e abre o detalhe da expedição ao tocar
         renderItem={({ item }) => (
           <ExpeditionCard
             expedition={toExpedition(item, today, syncStatusDe(item.id))}
@@ -147,7 +138,7 @@ export function ExpeditionListScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      {/* Cabeçalho com botão de menu e nome do usuário logado */}
+      {/* Cabeçalho: ícone que abre/fecha o menu de navegação e o nome do usuário logado */}
       <View style={styles.header}>
         <TouchableOpacity hitSlop={12} onPress={() => setIsMenuOpen(open => !open)}>
           <Menu size={24} color={colors.textPrimary} />
@@ -155,10 +146,10 @@ export function ExpeditionListScreen() {
         <Text style={styles.userName} numberOfLines={1}>{user?.nome}</Text>
       </View>
 
-      {/* Aviso discreto exibido automaticamente quando o aparelho está sem internet */}
+      {/* Aviso de modo offline */}
       <OfflineBanner />
 
-      {/* Área fixa de busca textual e chips de status acima da lista */}
+      {/* Busca por nome ou cidade e filtro por situação */}
       <View style={styles.filtros}>
         <CampoBusca value={busca} onChangeText={setBusca} placeholder="Buscar por nome ou cidade" />
         <FiltroChips opcoes={OPCOES_STATUS} selecionado={status} onSelecionar={setStatus} />
@@ -166,7 +157,7 @@ export function ExpeditionListScreen() {
 
       {renderContent()}
 
-      {/* Menu suspenso de navegação global */}
+      {/* Menu de navegação entre as telas principais; `current` marca esta tela como a atual */}
       <NavigationMenu
         visible={isMenuOpen}
         onClose={() => setIsMenuOpen(false)}
@@ -177,14 +168,11 @@ export function ExpeditionListScreen() {
   )
 }
 
-/** Estilos visuais da tela de listagem em grade de 2 colunas. */
 const styles = StyleSheet.create({
-  /** Container raiz respeitando áreas seguras do dispositivo. */
   safeArea: {
     flex: 1,
     backgroundColor: colors.background,
   },
-  /** Barra superior com ícone do menu à esquerda e nome do usuário à direita. */
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -192,19 +180,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
   },
+  // flexShrink permite ao nome longo encolher (e cortar com reticências) em vez de empurrar o ícone
   userName: {
     flexShrink: 1,
     marginLeft: 16,
     color: colors.textPrimary,
     fontSize: 14,
   },
-  /** Bloco dos filtros (busca e chips) acima da FlatList. */
   filtros: {
     gap: 8,
     paddingHorizontal: 16,
     paddingBottom: 8,
   },
-  /** Espaçamento interno da lista rolável com folga inferior. */
+  // paddingBottom grande para o último card não ficar colado no fim da tela
   content: {
     paddingHorizontal: 16,
     paddingBottom: 100,
@@ -216,12 +204,12 @@ const styles = StyleSheet.create({
     marginTop: 8,
     marginBottom: 16,
   },
-  /** Alinhamento entre os dois cards de cada linha da grade. */
+  // Linha da grade: um card em cada ponta, com espaço entre as linhas
   row: {
     justifyContent: 'space-between',
     marginBottom: 12,
   },
-  /** Centralização dos estados de carregamento, erro e lista vazia. */
+  // Centraliza as mensagens de carregando, erro e lista vazia
   centerContainer: {
     flex: 1,
     justifyContent: 'center',
@@ -250,4 +238,3 @@ const styles = StyleSheet.create({
     marginVertical: 20,
   },
 })
-
