@@ -161,7 +161,8 @@ export interface CidadeEstado {
 /** A cidade da rota, quando a expedição passa por uma só; senão null */
 export function cidadeUnicaDaExpedicao(rotas: readonly RotaExpedicao[] | undefined): CidadeEstado | null {
   if (!rotas?.length) return null
-  const cidades = new Map(rotas.map(rota => [rota.nome_cidade, rota]))
+  // Pelo id: municípios homônimos de estados diferentes (Cascavel/PR e Cascavel/CE) são cidades distintas
+  const cidades = new Map(rotas.map(rota => [rota.cidade_id, rota]))
   if (cidades.size !== 1) return null
   const [rota] = cidades.values()
   return { municipio: rota.nome_cidade, estado: rota.estado_nome ?? rota.estado_sigla ?? '' }

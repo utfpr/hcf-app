@@ -201,6 +201,20 @@ describe('fichaCampos', () => {
       expect(cidadeUnicaDaExpedicao(undefined)).toBeNull()
     })
 
+    it('municípios homônimos de estados diferentes não são cidade única', () => {
+      const cascavelPR: RotaExpedicao = {
+        cidade_id: 3, ordem: 1, nome_cidade: 'Cascavel', estado: 1, estado_nome: 'Paraná', estado_sigla: 'PR', locais_coleta: [],
+      }
+      const cascavelCE: RotaExpedicao = {
+        cidade_id: 4, ordem: 2, nome_cidade: 'Cascavel', estado: 2, estado_nome: 'Ceará', estado_sigla: 'CE', locais_coleta: [],
+      }
+
+      expect(cidadeUnicaDaExpedicao([cascavelPR, cascavelCE])).toBeNull()
+      // Sem cidade única, o local digitado não leva o estado de nenhuma das duas
+      expect(digitarLocal(EMPTY_FICHA, 'Beira da estrada', LOCAIS, cidadeUnicaDaExpedicao([cascavelPR, cascavelCE])))
+        .toMatchObject({ municipio: '', estado: '' })
+    })
+
     it('local digitado pré-preenche a cidade única', () => {
       expect(digitarLocal(EMPTY_FICHA, 'Beira da estrada', LOCAIS, unica))
         .toMatchObject({ referencia_local: 'Beira da estrada', municipio: 'Campo Mourão', estado: 'Paraná' })
