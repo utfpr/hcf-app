@@ -5,13 +5,6 @@ import { styles } from '@/features/evidenceForm/styles'
 import { formatarCoordenadas, type useLocalizacao } from '@/libraries/location/useLocalizacao'
 import { colors } from '@/theme/colors'
 
-import { ActivityIndicator, Text, TouchableOpacity } from 'react-native'
-import { MapPin, RefreshCw } from 'lucide-react-native'
-
-import { styles } from '@/features/evidenceForm/styles'
-import { formatarCoordenadas, type useLocalizacao } from '@/libraries/location/useLocalizacao'
-import { colors } from '@/theme/colors'
-
 /**
  * Componente visual compacto ("chip") que exibe o status atual do GPS nos formulários de evento.
  *

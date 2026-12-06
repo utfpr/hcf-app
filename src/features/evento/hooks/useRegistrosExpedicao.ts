@@ -8,16 +8,6 @@ import { temInternet } from '@/libraries/network/conexao'
 
 import { EventoService } from '../EventoService'
 
-import { useCallback, useMemo } from 'react'
-
-import { useContainer } from '@/contexts/Container/useContainer'
-import { mesclarRegistros } from '@/features/offline/mesclagem'
-import { useOffline } from '@/features/offline/OfflineContext'
-import { useQuery } from '@/hooks/query/useQuery'
-import { temInternet } from '@/libraries/network/conexao'
-
-import { EventoService } from '../EventoService'
-
 /**
  * Hook de consulta (`useQuery`) que fornece a lista unificada de registros (eventos + evidências)
  * de uma expedição para a tela de detalhes.

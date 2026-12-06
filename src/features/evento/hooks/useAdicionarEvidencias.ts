@@ -3,11 +3,6 @@ import { useMutation } from '@/hooks/query/useMutation'
 
 import type { CriarEvidenciaPayload, RegistroExpedicao } from '../types'
 
-import { useOffline } from '@/features/offline/OfflineContext'
-import { useMutation } from '@/hooks/query/useMutation'
-
-import type { CriarEvidenciaPayload, RegistroExpedicao } from '../types'
-
 /**
  * Hook de mutação para anexar novas evidências a um registro existente da expedição.
  *

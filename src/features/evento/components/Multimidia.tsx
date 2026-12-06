@@ -7,15 +7,6 @@ import { colors } from '@/theme/colors'
 
 import { descricaoAnexo, type MultimidiaState } from '../hooks/useMultimidia'
 
-import { useEffect, useRef } from 'react'
-import { ActivityIndicator, Animated, Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native'
-import { Camera, FileText, Mic, Pause, Play, Square, Upload, Video, X } from 'lucide-react-native'
-import VideoPlayer from 'react-native-video'
-
-import { colors } from '@/theme/colors'
-
-import { descricaoAnexo, type MultimidiaState } from '../hooks/useMultimidia'
-
 /**
  * Componentes visuais da seção "Multimídia" para captura, seleção, pré-visualização e validação de anexos.
  *

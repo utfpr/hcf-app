@@ -10,18 +10,6 @@ import type {
   RegistroExpedicao,
 } from './types'
 
-import type { Paginacao } from '@/features/expedition/types'
-import type { HttpClient } from '@/libraries/http/HttpClient'
-
-import { montarFormEvidencia } from './formEvidencia'
-import type {
-  CriarEventoPayload,
-  CriarEvidenciaPayload,
-  Evento,
-  Evidencia,
-  RegistroExpedicao,
-} from './types'
-
 /**
  * Serviço HTTP responsável por conversar com os endpoints de eventos e evidências da API.
  *

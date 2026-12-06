@@ -3,11 +3,6 @@ import { useMutation } from '@/hooks/query/useMutation'
 
 import type { CriarEventoPayload, CriarEvidenciaPayload } from '../types'
 
-import { useOffline } from '@/features/offline/OfflineContext'
-import { useMutation } from '@/hooks/query/useMutation'
-
-import type { CriarEventoPayload, CriarEvidenciaPayload } from '../types'
-
 /**
  * Hook de mutação para registrar um novo evento (coleta ou diário/lembrete) e suas evidências.
  *

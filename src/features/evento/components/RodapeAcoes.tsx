@@ -8,16 +8,6 @@ import type { MultimidiaState } from '../hooks/useMultimidia'
 
 import { BotoesMidia, ValidadorVideos } from './Multimidia'
 
-import { ActivityIndicator, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native'
-import { Check } from 'lucide-react-native'
-
-import { useTeclado } from '@/hooks/useTeclado'
-import { colors } from '@/theme/colors'
-
-import type { MultimidiaState } from '../hooks/useMultimidia'
-
-import { BotoesMidia, ValidadorVideos } from './Multimidia'
-
 /**
  * Rodapé fixo de ações dos formulários de coleta e lembrete/diário.
  *
